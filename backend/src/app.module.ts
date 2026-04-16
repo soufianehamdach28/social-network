@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma.module';
+import { AuthModule } from './modules/auth/auth.module';
 import { ActivitiesModule } from './modules/activities/activities.module';
 import { BlockedUsersModule } from './modules/blocked-users/blocked-users.module';
 import { CommentsModule } from './modules/comments/comments.module';
@@ -22,7 +23,7 @@ import { SessionsModule } from './modules/sessions/sessions.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
-  imports: [PrismaModule, ActivitiesModule, BlockedUsersModule, CommentsModule, ConversationsModule, EventResponsesModule, EventsModule, FollowRequestsModule, FollowsModule, GroupMembersModule, GroupPostsModule, GroupsModule, LikesModule, MessagesModule, NotificationsModule, PostsModule, SavedPostsModule, SessionsModule, UsersModule],
+  imports: [PrismaModule, AuthModule, ActivitiesModule, BlockedUsersModule, CommentsModule, ConversationsModule, EventResponsesModule, EventsModule, FollowRequestsModule, FollowsModule, GroupMembersModule, GroupPostsModule, GroupsModule, LikesModule, MessagesModule, NotificationsModule, PostsModule, SavedPostsModule, SessionsModule, UsersModule],
   controllers: [AppController],
   providers: [AppService],
 })
