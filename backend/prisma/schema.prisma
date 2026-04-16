@@ -1,0 +1,222 @@
+generator client {
+  provider = "prisma-client-js"
+  engineType = "library"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model activities {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id    String?   @db.Uuid
+  action     String    @db.VarChar(255)
+  metadata   Json?
+  created_at DateTime? @default(now()) @db.Timestamp(6)
+  users      users?    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model blocked_users {
+  blocker_id                            String    @db.Uuid
+  blocked_id                            String    @db.Uuid
+  created_at                            DateTime? @default(now()) @db.Timestamp(6)
+  users_blocked_users_blocked_idTousers users     @relation("blocked_users_blocked_idTousers", fields: [blocked_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_blocked_users_blocker_idTousers users     @relation("blocked_users_blocker_idTousers", fields: [blocker_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([blocker_id, blocked_id])
+}
+
+model comments {
+  id             String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  post_id        String?    @db.Uuid
+  user_id        String?    @db.Uuid
+  parent_id      String?    @db.Uuid
+  content        String
+  created_at     DateTime?  @default(now()) @db.Timestamp(6)
+  comments       comments?  @relation("commentsTocomments", fields: [parent_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  other_comments comments[] @relation("commentsTocomments")
+  posts          posts?     @relation(fields: [post_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users          users?     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model conversations {
+  id         String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  is_group   Boolean?   @default(false)
+  title      String?    @db.VarChar(255)
+  created_at DateTime?  @default(now()) @db.Timestamp(6)
+  messages   messages[]
+}
+
+model event_responses {
+  event_id String  @db.Uuid
+  user_id  String  @db.Uuid
+  response String? @db.VarChar(50)
+  events   events  @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users    users   @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([event_id, user_id])
+}
+
+model events {
+  id              String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  group_id        String?           @db.Uuid
+  creator_id      String?           @db.Uuid
+  title           String            @db.VarChar(255)
+  description     String?
+  event_date      DateTime          @db.Timestamp(6)
+  created_at      DateTime?         @default(now()) @db.Timestamp(6)
+  event_responses event_responses[]
+  users           users?            @relation(fields: [creator_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  groups          groups?           @relation(fields: [group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model follow_requests {
+  id                                        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  follower_id                               String?   @db.Uuid
+  following_id                              String?   @db.Uuid
+  status                                    String?   @default("pending") @db.VarChar(50)
+  created_at                                DateTime? @default(now()) @db.Timestamp(6)
+  users_follow_requests_follower_idTousers  users?    @relation("follow_requests_follower_idTousers", fields: [follower_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_follow_requests_following_idTousers users?    @relation("follow_requests_following_idTousers", fields: [following_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model follows {
+  follower_id                       String    @db.Uuid
+  following_id                      String    @db.Uuid
+  created_at                        DateTime? @default(now()) @db.Timestamp(6)
+  users_follows_follower_idTousers  users     @relation("follows_follower_idTousers", fields: [follower_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_follows_following_idTousers users     @relation("follows_following_idTousers", fields: [following_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([follower_id, following_id])
+}
+
+model group_members {
+  group_id  String    @db.Uuid
+  user_id   String    @db.Uuid
+  role      String?   @default("member") @db.VarChar(50)
+  status    String?   @default("joined") @db.VarChar(50)
+  joined_at DateTime? @default(now()) @db.Timestamp(6)
+  groups    groups    @relation(fields: [group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users     users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([group_id, user_id])
+}
+
+model group_posts {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  group_id   String?   @db.Uuid
+  user_id    String?   @db.Uuid
+  content    String
+  image_url  String?
+  created_at DateTime? @default(now()) @db.Timestamp(6)
+  groups     groups?   @relation(fields: [group_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      users?    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model groups {
+  id            String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  creator_id    String?         @db.Uuid
+  title         String          @db.VarChar(255)
+  description   String?
+  created_at    DateTime?       @default(now()) @db.Timestamp(6)
+  events        events[]
+  group_members group_members[]
+  group_posts   group_posts[]
+  users         users?          @relation(fields: [creator_id], references: [id], onUpdate: NoAction)
+}
+
+model likes {
+  user_id    String    @db.Uuid
+  post_id    String    @db.Uuid
+  created_at DateTime? @default(now()) @db.Timestamp(6)
+  posts      posts     @relation(fields: [post_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, post_id])
+}
+
+model messages {
+  id              String         @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  conversation_id String?        @db.Uuid
+  sender_id       String?        @db.Uuid
+  content         String
+  status          String?        @default("sent") @db.VarChar(50)
+  created_at      DateTime?      @default(now()) @db.Timestamp(6)
+  conversations   conversations? @relation(fields: [conversation_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users           users?         @relation(fields: [sender_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model notifications {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id      String?   @db.Uuid
+  type         String    @db.VarChar(100)
+  reference_id String?   @db.Uuid
+  is_read      Boolean?  @default(false)
+  created_at   DateTime? @default(now()) @db.Timestamp(6)
+  users        users?    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model posts {
+  id             String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id        String?       @db.Uuid
+  content        String?
+  image_url      String?
+  privacy        String?       @default("public") @db.VarChar(50)
+  likes_count    Int?          @default(0)
+  comments_count Int?          @default(0)
+  created_at     DateTime?     @default(now()) @db.Timestamp(6)
+  comments       comments[]
+  likes          likes[]
+  users          users?        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  saved_posts    saved_posts[]
+}
+
+model saved_posts {
+  user_id    String    @db.Uuid
+  post_id    String    @db.Uuid
+  created_at DateTime? @default(now()) @db.Timestamp(6)
+  posts      posts     @relation(fields: [post_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, post_id])
+}
+
+model sessions {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id    String?  @db.Uuid
+  token      String
+  expires_at DateTime @db.Timestamp(6)
+  users      users?   @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model users {
+  id                                                  String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  email                                               String            @unique @db.VarChar(255)
+  password_hash                                       String            @db.VarChar(255)
+  first_last_name                                     String            @db.VarChar(255)
+  avatar_url                                          String?
+  is_private                                          Boolean?          @default(false)
+  is_online                                           Boolean?          @default(false)
+  last_seen                                           DateTime?         @default(now()) @db.Timestamp(6)
+  created_at                                          DateTime?         @default(now()) @db.Timestamp(6)
+  activities                                          activities[]
+  blocked_users_blocked_users_blocked_idTousers       blocked_users[]   @relation("blocked_users_blocked_idTousers")
+  blocked_users_blocked_users_blocker_idTousers       blocked_users[]   @relation("blocked_users_blocker_idTousers")
+  comments                                            comments[]
+  event_responses                                     event_responses[]
+  events                                              events[]
+  follow_requests_follow_requests_follower_idTousers  follow_requests[] @relation("follow_requests_follower_idTousers")
+  follow_requests_follow_requests_following_idTousers follow_requests[] @relation("follow_requests_following_idTousers")
+  follows_follows_follower_idTousers                  follows[]         @relation("follows_follower_idTousers")
+  follows_follows_following_idTousers                 follows[]         @relation("follows_following_idTousers")
+  group_members                                       group_members[]
+  group_posts                                         group_posts[]
+  groups                                              groups[]
+  likes                                               likes[]
+  messages                                            messages[]
+  notifications                                       notifications[]
+  posts                                               posts[]
+  saved_posts                                         saved_posts[]
+  sessions                                            sessions[]
+}

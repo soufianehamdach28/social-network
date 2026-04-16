@@ -1,0 +1,15 @@
+/home/soufiane/projects/social-network/backend/node_modules/@prisma/client/src/runtime/utils/validatePrismaClientOptions.ts:229
+    throw new PrismaClientConstructorValidationError(
+          ^
+PrismaClientConstructorValidationError: Using engine type "client" requires either "adapter" or "accelerateUrl" to be provided to PrismaClient constructor.
+Read more at https://pris.ly/d/client-constructor
+    at validateDependentOptions (/home/soufiane/projects/social-network/backend/node_modules/@prisma/client/src/runtime/utils/validatePrismaClientOptions.ts:229:11)
+    at validatePrismaClientOptions (/home/soufiane/projects/social-network/backend/node_modules/@prisma/client/src/runtime/utils/validatePrismaClientOptions.ts:246:3)
+    at new t (/home/soufiane/projects/social-network/backend/node_modules/@prisma/client/src/runtime/getPrismaClient.ts:342:7)
+    at Object.<anonymous> (/home/soufiane/projects/social-network/backend/test-db.ts:3:16)
+    at Module._compile (node:internal/modules/cjs/loader:1705:14)
+    at Module.m._compile (/home/soufiane/projects/social-network/backend/node_modules/ts-node/src/index.ts:1618:23)
+    at Module._extensions..js (node:internal/modules/cjs/loader:1838:10)
+    at Object.require.extensions.<computed> [as .ts] (/home/soufiane/projects/social-network/backend/node_modules/ts-node/src/index.ts:1621:12)
+    at Module.load (node:internal/modules/cjs/loader:1441:32)
+    at Function.Module._load (node:internal/modules/cjs/loader:1263:12)
