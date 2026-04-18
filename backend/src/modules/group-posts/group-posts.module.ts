@@ -1,9 +1,5 @@
+// This module's functionality has been consolidated into the GroupsModule.
 import { Module } from '@nestjs/common';
-import { GroupPostsController } from './group-posts.controller';
-import { GroupPostsService } from './group-posts.service';
 
-@Module({
-  controllers: [GroupPostsController],
-  providers: [GroupPostsService]
-})
+@Module({})
 export class GroupPostsModule {}
