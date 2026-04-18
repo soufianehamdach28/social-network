@@ -1,14 +1,18 @@
 FROM node:20-alpine
 
-# Set working directory
 WORKDIR /usr/src/app
 
 # Copy package files and install dependencies
-COPY package*.json ./
+COPY --chown=node:node package*.json ./
 RUN npm install
 
 # Copy source code
-COPY . .
+COPY --chown=node:node . .
+
+# Ensure .next is writable by node user
+RUN mkdir -p .next && chown -R node:node .next
+
+USER node
 
 # Expose frontend port
 EXPOSE 3000
