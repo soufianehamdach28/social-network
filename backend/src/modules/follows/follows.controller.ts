@@ -1,32 +1,36 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Post, Delete, Get, Param, UseGuards } from '@nestjs/common';
 import { FollowsService } from './follows.service';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Controller('follows')
 export class FollowsController {
-  constructor(private readonly service: FollowsService) {}
+  constructor(private readonly followsService: FollowsService) {}
 
-  @Post()
-  create(@Body() data: any) {
-    return this.service.create(data);
+  /**
+   * POST /follows/:id — follow a user (or send request if private)
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post(':id')
+  follow(@Param('id') targetId: string, @CurrentUser() user: any) {
+    return this.followsService.followUser(user.id, targetId);
   }
 
-  @Get()
-  findAll() {
-    return this.service.findAll();
-  }
-
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.service.findOne(id);
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() data: any) {
-    return this.service.update(id, data);
-  }
-
+  /**
+   * DELETE /follows/:id — unfollow a user
+   */
+  @UseGuards(JwtAuthGuard)
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.service.remove(id);
+  unfollow(@Param('id') targetId: string, @CurrentUser() user: any) {
+    return this.followsService.unfollowUser(user.id, targetId);
+  }
+
+  /**
+   * GET /follows/status/:id — check follow status with a user
+   */
+  @UseGuards(JwtAuthGuard)
+  @Get('status/:id')
+  getStatus(@Param('id') targetId: string, @CurrentUser() user: any) {
+    return this.followsService.getFollowStatus(user.id, targetId);
   }
 }

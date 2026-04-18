@@ -1,9 +1,5 @@
+// This module's functionality has been consolidated into the ChatModule.
 import { Module } from '@nestjs/common';
-import { MessagesController } from './messages.controller';
-import { MessagesService } from './messages.service';
 
-@Module({
-  controllers: [MessagesController],
-  providers: [MessagesService]
-})
+@Module({})
 export class MessagesModule {}

@@ -1,9 +1,6 @@
+// This module's functionality has been consolidated into the GroupsModule.
+// Keeping the module shell to avoid breaking AppModule imports.
 import { Module } from '@nestjs/common';
-import { EventsController } from './events.controller';
-import { EventsService } from './events.service';
 
-@Module({
-  controllers: [EventsController],
-  providers: [EventsService]
-})
+@Module({})
 export class EventsModule {}

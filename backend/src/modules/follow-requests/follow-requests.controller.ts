@@ -1,32 +1,54 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Patch, Delete, Param, UseGuards } from '@nestjs/common';
 import { FollowRequestsService } from './follow-requests.service';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @Controller('follow-requests')
 export class FollowRequestsController {
-  constructor(private readonly service: FollowRequestsService) {}
+  constructor(private readonly followRequestsService: FollowRequestsService) {}
 
-  @Post()
-  create(@Body() data: any) {
-    return this.service.create(data);
+  /**
+   * GET /follow-requests/incoming — pending requests sent TO me
+   */
+  @UseGuards(JwtAuthGuard)
+  @Get('incoming')
+  getIncoming(@CurrentUser() user: any) {
+    return this.followRequestsService.getIncoming(user.id);
   }
 
-  @Get()
-  findAll() {
-    return this.service.findAll();
+  /**
+   * GET /follow-requests/outgoing — pending requests sent BY me
+   */
+  @UseGuards(JwtAuthGuard)
+  @Get('outgoing')
+  getOutgoing(@CurrentUser() user: any) {
+    return this.followRequestsService.getOutgoing(user.id);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.service.findOne(id);
+  /**
+   * PATCH /follow-requests/:id/accept — accept a follow request
+   */
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id/accept')
+  accept(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.followRequestsService.accept(id, user.id);
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() data: any) {
-    return this.service.update(id, data);
+  /**
+   * PATCH /follow-requests/:id/decline — decline a follow request
+   */
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id/decline')
+  decline(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.followRequestsService.decline(id, user.id);
   }
 
+  /**
+   * DELETE /follow-requests/:id — cancel an outgoing request
+   */
+  @UseGuards(JwtAuthGuard)
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.service.remove(id);
+  cancel(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.followRequestsService.cancel(id, user.id);
   }
 }

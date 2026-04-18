@@ -1,9 +1,5 @@
+// This module's functionality has been consolidated into the GroupsModule.
 import { Module } from '@nestjs/common';
-import { EventResponsesController } from './event-responses.controller';
-import { EventResponsesService } from './event-responses.service';
 
-@Module({
-  controllers: [EventResponsesController],
-  providers: [EventResponsesService]
-})
+@Module({})
 export class EventResponsesModule {}

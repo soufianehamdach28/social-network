@@ -1,32 +1,36 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Post, Delete, Get, Param, UseGuards } from '@nestjs/common';
 import { BlockedUsersService } from './blocked-users.service';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
-@Controller('blocked-users')
+@Controller('users')
 export class BlockedUsersController {
-  constructor(private readonly service: BlockedUsersService) {}
+  constructor(private readonly blockedUsersService: BlockedUsersService) {}
 
-  @Post()
-  create(@Body() data: any) {
-    return this.service.create(data);
+  /**
+   * GET /users/me/blocked — list all users I've blocked
+   */
+  @UseGuards(JwtAuthGuard)
+  @Get('me/blocked')
+  getBlockedUsers(@CurrentUser() user: any) {
+    return this.blockedUsersService.getBlockedUsers(user.id);
   }
 
-  @Get()
-  findAll() {
-    return this.service.findAll();
+  /**
+   * POST /users/:id/block — block a user
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/block')
+  block(@Param('id') targetId: string, @CurrentUser() user: any) {
+    return this.blockedUsersService.blockUser(user.id, targetId);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.service.findOne(id);
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() data: any) {
-    return this.service.update(id, data);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.service.remove(id);
+  /**
+   * DELETE /users/:id/block — unblock a user
+   */
+  @UseGuards(JwtAuthGuard)
+  @Delete(':id/block')
+  unblock(@Param('id') targetId: string, @CurrentUser() user: any) {
+    return this.blockedUsersService.unblockUser(user.id, targetId);
   }
 }
