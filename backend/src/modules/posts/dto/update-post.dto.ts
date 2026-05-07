@@ -1,11 +1,11 @@
-import { IsString, IsOptional, IsIn } from 'class-validator';
+import { IsString, IsOptional, IsIn, IsUrl } from 'class-validator';
 
 export class UpdatePostDto {
   @IsString()
   @IsOptional()
   content?: string;
 
-  @IsString()
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
   @IsOptional()
   image_url?: string;
 

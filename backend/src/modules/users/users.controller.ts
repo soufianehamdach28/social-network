@@ -1,7 +1,8 @@
-import { Controller, Get, Patch, Delete, Param, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Patch, Delete, Param, Body, UseGuards, NotFoundException, ParseUUIDPipe } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { JwtUser } from '../../common/interfaces/jwt-user.interface';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 
 @Controller('users')
@@ -23,7 +24,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Get('me')
-  getMe(@CurrentUser() user: any) {
+  getMe(@CurrentUser() user: JwtUser) {
     return this.usersService.getMe(user.id);
   }
 
@@ -32,7 +33,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Patch('me')
-  updateProfile(@CurrentUser() user: any, @Body() dto: UpdateProfileDto) {
+  updateProfile(@CurrentUser() user: JwtUser, @Body() dto: UpdateProfileDto) {
     return this.usersService.updateProfile(user.id, dto);
   }
 
@@ -41,17 +42,23 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Delete('me')
-  deleteAccount(@CurrentUser() user: any) {
+  deleteAccount(@CurrentUser() user: JwtUser) {
     return this.usersService.deleteAccount(user.id);
   }
 
   /**
-   * GET /users/me/saved — list bookmarked posts
+   * GET /users/me/saved — DEPRECATED
+   * Saved posts are served by GET /posts/saved/me
+   * This route is kept to avoid a 404 with no explanation.
    */
   @UseGuards(JwtAuthGuard)
   @Get('me/saved')
-  getSavedPosts(@CurrentUser() user: any) {
-    return this.usersService.getMe(user.id); // placeholder — will be wired in Posts module
+  getSavedPosts() {
+    // The posts controller owns saved-post logic (PostsService.getSavedPosts).
+    // Redirect clients to the canonical endpoint.
+    throw new NotFoundException(
+      'Use GET /posts/saved/me to retrieve your saved posts.',
+    );
   }
 
   /**
@@ -59,7 +66,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Get(':id')
-  getProfile(@Param('id') id: string, @CurrentUser() user: any) {
+  getProfile(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.usersService.getProfile(id, user.id);
   }
 
@@ -68,7 +75,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Get(':id/posts')
-  getUserPosts(@Param('id') id: string, @CurrentUser() user: any) {
+  getUserPosts(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.usersService.getUserPosts(id, user.id);
   }
 
@@ -77,7 +84,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Get(':id/followers')
-  getFollowers(@Param('id') id: string, @CurrentUser() user: any) {
+  getFollowers(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.usersService.getFollowers(id, user.id);
   }
 
@@ -86,7 +93,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Get(':id/following')
-  getFollowing(@Param('id') id: string, @CurrentUser() user: any) {
+  getFollowing(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.usersService.getFollowing(id, user.id);
   }
 }

@@ -1,7 +1,8 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { GroupsService } from './groups.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { JwtUser } from '../../common/interfaces/jwt-user.interface';
 import { CreateGroupDto } from './dto/create-group.dto';
 import { UpdateGroupDto } from './dto/update-group.dto';
 import { CreateGroupPostDto } from './dto/create-group-post.dto';
@@ -16,7 +17,7 @@ export class GroupsController {
 
   @UseGuards(JwtAuthGuard)
   @Post('groups')
-  create(@CurrentUser() user: any, @Body() dto: CreateGroupDto) {
+  create(@CurrentUser() user: JwtUser, @Body() dto: CreateGroupDto) {
     return this.groupsService.create(user.id, dto);
   }
 
@@ -28,19 +29,19 @@ export class GroupsController {
 
   @UseGuards(JwtAuthGuard)
   @Get('groups/:id')
-  findOne(@Param('id') id: string, @CurrentUser() user: any) {
+  findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.groupsService.findOne(id, user.id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Patch('groups/:id')
-  update(@Param('id') id: string, @CurrentUser() user: any, @Body() dto: UpdateGroupDto) {
+  update(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser, @Body() dto: UpdateGroupDto) {
     return this.groupsService.update(id, user.id, dto);
   }
 
   @UseGuards(JwtAuthGuard)
   @Delete('groups/:id')
-  remove(@Param('id') id: string, @CurrentUser() user: any) {
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.groupsService.remove(id, user.id);
   }
 
@@ -48,19 +49,19 @@ export class GroupsController {
 
   @UseGuards(JwtAuthGuard)
   @Post('groups/:id/join')
-  join(@Param('id') id: string, @CurrentUser() user: any) {
+  join(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.groupsService.join(id, user.id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Delete('groups/:id/leave')
-  leave(@Param('id') id: string, @CurrentUser() user: any) {
+  leave(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.groupsService.leave(id, user.id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('groups/:id/members')
-  getMembers(@Param('id') id: string) {
+  getMembers(@Param('id', ParseUUIDPipe) id: string) {
     return this.groupsService.getMembers(id);
   }
 
@@ -68,19 +69,19 @@ export class GroupsController {
 
   @UseGuards(JwtAuthGuard)
   @Get('groups/:id/posts')
-  getGroupPosts(@Param('id') id: string) {
+  getGroupPosts(@Param('id', ParseUUIDPipe) id: string) {
     return this.groupsService.getGroupPosts(id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('groups/:id/posts')
-  createGroupPost(@Param('id') id: string, @CurrentUser() user: any, @Body() dto: CreateGroupPostDto) {
+  createGroupPost(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser, @Body() dto: CreateGroupPostDto) {
     return this.groupsService.createGroupPost(id, user.id, dto);
   }
 
   @UseGuards(JwtAuthGuard)
   @Delete('group-posts/:id')
-  deleteGroupPost(@Param('id') id: string, @CurrentUser() user: any) {
+  deleteGroupPost(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.groupsService.deleteGroupPost(id, user.id);
   }
 
@@ -88,25 +89,25 @@ export class GroupsController {
 
   @UseGuards(JwtAuthGuard)
   @Post('groups/:id/events')
-  createEvent(@Param('id') id: string, @CurrentUser() user: any, @Body() dto: CreateEventDto) {
+  createEvent(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser, @Body() dto: CreateEventDto) {
     return this.groupsService.createEvent(id, user.id, dto);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('groups/:id/events')
-  getEvents(@Param('id') id: string) {
+  getEvents(@Param('id', ParseUUIDPipe) id: string) {
     return this.groupsService.getEvents(id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('events/:id')
-  getEvent(@Param('id') id: string) {
+  getEvent(@Param('id', ParseUUIDPipe) id: string) {
     return this.groupsService.getEvent(id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('events/:id/respond')
-  respond(@Param('id') id: string, @CurrentUser() user: any, @Body() dto: RespondEventDto) {
+  respond(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser, @Body() dto: RespondEventDto) {
     return this.groupsService.respondToEvent(id, user.id, dto.response);
   }
 }
