@@ -14,6 +14,38 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  redis:
+    image: redis:7-alpine
+    container_name: social_network_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  minio:
+    image: minio/minio:latest
+    container_name: social_network_minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
   backend:
     build:
       context: ./backend
@@ -25,11 +57,21 @@ services:
       - NODE_ENV=development
       - PORT=8000
       - DB_URL=postgresql://postgres:password@database:5432/social_network
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - MINIO_ENDPOINT=minio
+      - MINIO_PORT=9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+      - MINIO_BUCKET=social-network
+      - MINIO_USE_SSL=false
     volumes:
       - ./backend:/usr/src/app
       - /usr/src/app/node_modules # Avoid overwriting node_modules from container
     depends_on:
       - database
+      - redis
+      - minio
 
   frontend:
     build:
@@ -51,3 +93,5 @@ services:
 
 volumes:
   postgres_data:
+  redis_data:
+  minio_data:
