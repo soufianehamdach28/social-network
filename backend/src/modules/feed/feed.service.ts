@@ -17,42 +17,41 @@ export class FeedService {
    * 5. Cursor-based pagination
    */
   async getFeed(userId: string, limit = 20, cursor?: string) {
-    // 1. Get list of users I follow
-    const following = await this.prisma.follows.findMany({
-      where: { follower_id: userId },
-      select: { following_id: true },
-    });
-    const followingIds = following.map((f) => f.following_id);
+    // 1. Fetch social graph data in parallel — these are independent queries.
+    const [following, blocked] = await Promise.all([
+      this.prisma.follows.findMany({
+        where: { follower_id: userId },
+        select: { following_id: true },
+      }),
+      this.prisma.blocked_users.findMany({
+        where: {
+          OR: [{ blocker_id: userId }, { blocked_id: userId }],
+        },
+        select: { blocker_id: true, blocked_id: true },
+      }),
+    ]);
 
-    // Include own posts in the feed
+    const followingIds = following.map((f) => f.following_id);
     const feedUserIds = [...followingIds, userId];
 
-    // 2. Get blocked user IDs (both directions)
-    const blocked = await this.prisma.blocked_users.findMany({
-      where: {
-        OR: [{ blocker_id: userId }, { blocked_id: userId }],
-      },
-      select: { blocker_id: true, blocked_id: true },
-    });
     const blockedIds = new Set(
       blocked.flatMap((b) => [b.blocker_id, b.blocked_id]).filter((id) => id !== userId),
     );
-
-    // Remove blocked users from feed sources
     const safeUserIds = feedUserIds.filter((id) => !blockedIds.has(id));
 
-    // 3. Fetch posts with privacy filtering
-    const posts = await this.prisma.posts.findMany({
+    // 2. Fetch posts with privacy filtering.
+    // Fetch limit + 10 extra so the in-process ranking has a buffer to work with.
+    const rawPosts = await this.prisma.posts.findMany({
       where: {
         user_id: { in: safeUserIds },
         OR: [
           { privacy: 'public' },
           { privacy: 'friends', user_id: { in: followingIds } },
-          { privacy: 'private', user_id: userId }, // Only own private posts
+          { privacy: 'private', user_id: userId },
         ],
       },
       orderBy: { created_at: 'desc' },
-      take: limit + 10, // Fetch extra for ranking buffer
+      take: limit + 10,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: {
         users: {
@@ -69,28 +68,31 @@ export class FeedService {
       },
     });
 
-    // 4. Check which posts the current user has liked
-    const postIds = posts.map((p) => p.id);
-    const likedPosts = await this.prisma.likes.findMany({
-      where: { user_id: userId, post_id: { in: postIds } },
-      select: { post_id: true },
-    });
-    const likedSet = new Set(likedPosts.map((l) => l.post_id));
+    const rawCount = rawPosts.length; // record count BEFORE ranking discards posts
 
-    // 5. Check which posts the current user has saved
-    const savedPosts = await this.prisma.saved_posts.findMany({
-      where: { user_id: userId, post_id: { in: postIds } },
-      select: { post_id: true },
-    });
+    // 3. Check liked + saved status in parallel — independent queries on separate tables.
+    const postIds = rawPosts.map((p) => p.id);
+    const [likedPosts, savedPosts] = await Promise.all([
+      this.prisma.likes.findMany({
+        where: { user_id: userId, post_id: { in: postIds } },
+        select: { post_id: true },
+      }),
+      this.prisma.saved_posts.findMany({
+        where: { user_id: userId, post_id: { in: postIds } },
+        select: { post_id: true },
+      }),
+    ]);
+
+    const likedSet = new Set(likedPosts.map((l) => l.post_id));
     const savedSet = new Set(savedPosts.map((s) => s.post_id));
 
-    // 6. Rank by engagement score
+    // 4. Rank by engagement score: (likes × 2 + comments × 3) / √age_hours
     const now = Date.now();
-    const rankedPosts = posts
+    const rankedPosts = rawPosts
       .map((post) => {
         const ageHours = Math.max(1, (now - new Date(post.created_at!).getTime()) / 3600000);
         const engagementScore =
-          ((post._count.likes * 2 + post._count.comments * 3) / Math.sqrt(ageHours));
+          (post._count.likes * 2 + post._count.comments * 3) / Math.sqrt(ageHours);
 
         return {
           id: post.id,
@@ -117,30 +119,34 @@ export class FeedService {
 
     return {
       posts: rankedPosts,
-      has_more: posts.length > limit,
+      // has_more is based on the raw (pre-ranking) count relative to limit.
+      // If the DB returned more than `limit` rows before we sliced, there are more pages.
+      has_more: rawCount > limit,
       next_cursor: rankedPosts.length > 0 ? rankedPosts[rankedPosts.length - 1].id : null,
     };
   }
+
 
   /**
    * GET /feed/discover — Discover new content from non-followed users
    * Shows trending public posts from users you DON'T follow.
    */
   async getDiscover(userId: string, limit = 20) {
-    // Get users I follow
-    const following = await this.prisma.follows.findMany({
-      where: { follower_id: userId },
-      select: { following_id: true },
-    });
-    const followingIds = following.map((f) => f.following_id);
+    // Fetch social graph data in parallel.
+    const [following, blocked] = await Promise.all([
+      this.prisma.follows.findMany({
+        where: { follower_id: userId },
+        select: { following_id: true },
+      }),
+      this.prisma.blocked_users.findMany({
+        where: {
+          OR: [{ blocker_id: userId }, { blocked_id: userId }],
+        },
+        select: { blocker_id: true, blocked_id: true },
+      }),
+    ]);
 
-    // Get blocked users
-    const blocked = await this.prisma.blocked_users.findMany({
-      where: {
-        OR: [{ blocker_id: userId }, { blocked_id: userId }],
-      },
-      select: { blocker_id: true, blocked_id: true },
-    });
+    const followingIds = following.map((f) => f.following_id);
     const blockedIds = blocked
       .flatMap((b) => [b.blocker_id, b.blocked_id])
       .filter((id) => id !== userId);
@@ -148,7 +154,8 @@ export class FeedService {
     // Exclude: me, people I follow, blocked users
     const excludeIds = [...followingIds, userId, ...blockedIds];
 
-    // Get trending public posts from users NOT in my circle
+    // Get trending public posts from users NOT in my circle.
+    // Sorting by denormalized counts is done in the DB — no in-process sort needed.
     const posts = await this.prisma.posts.findMany({
       where: {
         privacy: 'public',
@@ -175,7 +182,7 @@ export class FeedService {
       },
     });
 
-    // Check like/save status
+    // Check like status (single query, no saved-status needed for discover).
     const postIds = posts.map((p) => p.id);
     const likedPosts = await this.prisma.likes.findMany({
       where: { user_id: userId, post_id: { in: postIds } },
