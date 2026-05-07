@@ -35,7 +35,7 @@ export const useSocketStore = create<SocketState>((set, get) => ({
       set({ isConnected: false });
     });
 
-    socket.on('new_message', (message: any) => {
+    socket.on('new_message', (message: Record<string, any>) => {
       // Assuming message format is compatible or needs mapping
       useChatStore.getState().addMessage({
         id: message.id,

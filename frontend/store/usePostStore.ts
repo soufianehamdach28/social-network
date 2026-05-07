@@ -36,7 +36,7 @@ interface PostState {
   fetchComments: (postId: string) => Promise<void>;
 }
 
-const mapApiComment = (c: any): Comment => ({
+const mapApiComment = (c: Record<string, any>): Comment => ({
   id: c.id,
   userId: c.users?.id || 'unknown',
   userName: c.users?.first_last_name || 'Anonymous User',
@@ -45,7 +45,7 @@ const mapApiComment = (c: any): Comment => ({
   createdAt: c.created_at || new Date().toISOString(),
 });
 
-const mapApiPost = (p: any): Post => ({
+const mapApiPost = (p: Record<string, any>): Post => ({
   id: p.id,
   userId: p.users?.id || 'unknown',
   userName: p.users?.first_last_name || 'Anonymous User',
@@ -77,16 +77,24 @@ export const usePostStore = create<PostState>((set, get) => ({
   fetchFeed: async () => {
     set({ isLoading: true });
     try {
-      const response = await api.get('/feed'); // Assuming /feed exists or falls back to /posts
-      const posts = response.data.map(mapApiPost);
-      set({ posts, isLoading: false });
-    } catch (error) {
-      // Fallback to /posts if /feed is not yet implemented or 404s
-      const response = await api.get('/posts');
-      const posts = response.data.map(mapApiPost);
-      set({ posts, isLoading: false });
+      const response = await api.get('/feed');
+      // The feed endpoint returns { posts: [...], has_more, next_cursor }
+      // so we support both shapes: array (legacy /posts) and { posts } (new /feed).
+      const raw = response.data;
+      const items = Array.isArray(raw) ? raw : raw.posts ?? [];
+      set({ posts: items.map(mapApiPost), isLoading: false });
+    } catch {
+      // Fallback to /posts if /feed is not yet available (e.g., during local dev).
+      try {
+        const response = await api.get('/posts');
+        set({ posts: response.data.map(mapApiPost), isLoading: false });
+      } catch (fallbackError) {
+        console.error('Failed to fetch feed:', fallbackError);
+        set({ isLoading: false }); // always reset — never leave UI stuck in spinner
+      }
     }
   },
+
 
   fetchUserPosts: async (userId) => {
     set({ isLoading: true });

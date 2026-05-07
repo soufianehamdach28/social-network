@@ -68,11 +68,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
   fetchChats: async () => {
     set({ isLoading: true });
     try {
+      // Read the current user ID from the auth store — no extra API call needed.
+      const { useAuthStore } = await import('./useAuthStore');
+      const currentUserId = useAuthStore.getState().user?.id;
+      if (!currentUserId) {
+        // Not authenticated yet; clear state and bail out gracefully.
+        set({ chats: [], isLoading: false });
+        return;
+      }
+
       const response = await api.get('/conversations');
-      // We need the current user ID to identify the participant
-      const authResponse = await api.get('/users/me');
-      const currentUserId = authResponse.data.id;
-      
       const chats = response.data.map((c: any) => mapApiChat(c, currentUserId));
       set({ chats, isLoading: false });
     } catch (error) {
@@ -80,6 +85,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set({ isLoading: false });
     }
   },
+
 
   fetchMessages: async (chatId) => {
     try {

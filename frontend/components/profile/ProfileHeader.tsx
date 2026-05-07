@@ -46,7 +46,7 @@ export function ProfileHeader({ profile }: ProfileHeaderProps) {
           <EditProfileModal 
             open={isEditModalOpen} 
             onClose={() => setIsEditModalOpen(false)} 
-            onSuccess={() => window.location.reload()} 
+            onSuccess={() => router.refresh()} 
           />
         </>
       );

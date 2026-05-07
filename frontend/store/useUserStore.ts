@@ -25,7 +25,7 @@ interface UserState {
   toggleFollow: (id: string) => Promise<void>;
 }
 
-const mapApiProfile = (p: any): UserProfile => {
+const mapApiProfile = (p: Record<string, any>): UserProfile => {
   const [firstName, ...rest] = (p.first_last_name || '').split(' ');
   return {
     id: p.id,

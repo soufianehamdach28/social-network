@@ -26,7 +26,7 @@ interface NotificationState {
   addNotification: (notification: AppNotification) => void;
 }
 
-const mapApiNotification = (n: any): AppNotification => ({
+const mapApiNotification = (n: Record<string, any>): AppNotification => ({
   id: n.id,
   type: n.type as NotificationType,
   actorId: n.actor_id || 'unknown',
@@ -38,7 +38,7 @@ const mapApiNotification = (n: any): AppNotification => ({
   createdAt: n.created_at,
 });
 
-export const useNotificationStore = create<NotificationState>((set, get) => ({
+export const useNotificationStore = create<NotificationState>((set) => ({
   notifications: [],
   unreadCount: 0,
   isLoading: false,
@@ -50,7 +50,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       const notifications = response.data.map(mapApiNotification);
       set({ 
         notifications, 
-        unreadCount: notifications.filter((n: any) => !n.isRead).length,
+        unreadCount: notifications.filter((n: AppNotification) => !n.isRead).length,
         isLoading: false 
       });
     } catch (error) {
