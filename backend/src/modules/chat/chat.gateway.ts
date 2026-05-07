@@ -14,7 +14,7 @@ import { PrismaService } from '../../prisma.service';
 
 @WebSocketGateway({
   cors: {
-    origin: 'http://localhost:3000',
+    origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
     credentials: true,
   },
   namespace: '/chat',

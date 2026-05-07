@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../prisma.service';
+import { JwtUser } from '../../common/interfaces/jwt-user.interface';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -9,28 +10,22 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: process.env.JWT_SECRET || 'super_secret_social_network_jwt_key_2026',
+      secretOrKey: process.env.JWT_SECRET!, // AuthModule.registerAsync throws at boot if absent
     });
   }
 
-  async validate(payload: { sub: string; email: string }) {
+  async validate(payload: { sub: string; email: string }): Promise<JwtUser> {
     const user = await this.prisma.users.findUnique({
       where: { id: payload.sub },
-      select: {
-        id: true,
-        email: true,
-        first_last_name: true,
-        avatar_url: true,
-        is_private: true,
-        is_online: true,
-        created_at: true,
-      },
+      select: { id: true, email: true },
     });
 
     if (!user) {
       throw new UnauthorizedException();
     }
 
-    return user;
+    // The returned object is set as request.user and injected via @CurrentUser().
+    return { id: user.id, email: user.email };
   }
 }
+
