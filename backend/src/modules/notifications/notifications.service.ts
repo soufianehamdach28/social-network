@@ -1,12 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
-import { NotificationsGateway } from './notifications.gateway';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 
 @Injectable()
 export class NotificationsService {
   constructor(
     private prisma: PrismaService,
-    private gateway: NotificationsGateway,
+    @InjectQueue('notifications') private notificationsQueue: Queue,
   ) {}
 
   /**
@@ -16,20 +17,14 @@ export class NotificationsService {
    *
    * Types: 'follow', 'follow_request', 'like', 'comment', 'group_invite', 'event'
    */
-  async send(userId: string, type: string, referenceId?: string) {
-    const notification = await this.prisma.notifications.create({
-      data: {
-        user_id: userId,
-        type,
-        reference_id: referenceId || null,
-        is_read: false,
-      },
+  async send(userId: string, type: string, referenceId?: string, actorId?: string) {
+    const job = await this.notificationsQueue.add('send-notification', {
+      userId,
+      type,
+      referenceId,
+      actorId,
     });
-
-    // 🚀 Push real-time via WebSocket
-    this.gateway.sendToUser(userId, notification);
-
-    return notification;
+    return { jobId: job.id, status: 'queued' };
   }
 
   /**

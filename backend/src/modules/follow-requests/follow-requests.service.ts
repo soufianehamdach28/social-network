@@ -1,12 +1,15 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 
 @Injectable()
 export class FollowRequestsService {
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,
+    @InjectQueue('feed-updates') private feedQueue: Queue,
   ) {}
 
   /**
@@ -95,7 +98,12 @@ export class FollowRequestsService {
     });
 
     // 🔔 Notify the requester that their request was accepted
-    await this.notifications.send(request.follower_id!, 'follow_accepted', currentUserId);
+    await this.notifications.send(request.follower_id!, 'follow_accepted', currentUserId, currentUserId);
+
+    await this.feedQueue.add('feed-update', {
+      userId: request.follower_id!,
+      action: 'follow',
+    });
 
     return { message: 'Follow request accepted' };
   }

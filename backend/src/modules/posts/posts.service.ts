@@ -4,12 +4,15 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { CreateCommentDto } from './dto/create-comment.dto';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 
 @Injectable()
 export class PostsService {
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,
+    @InjectQueue('feed-updates') private feedQueue: Queue,
   ) {}
 
   // Reusable include for post queries
@@ -40,6 +43,11 @@ export class PostsService {
         privacy: dto.privacy || 'public',
       },
       include: this.postInclude,
+    });
+
+    await this.feedQueue.add('feed-update', {
+      userId,
+      action: 'new_post',
     });
 
     return post;
@@ -134,28 +142,40 @@ export class PostsService {
     const post = await this.prisma.posts.findUnique({ where: { id: postId } });
     if (!post) throw new NotFoundException('Post not found');
 
-    // Upsert: create like if not exists, ignore if already liked
-    await this.prisma.likes.upsert({
-      where: {
-        user_id_post_id: { user_id: userId, post_id: postId },
-      },
-      create: { user_id: userId, post_id: postId },
-      update: {}, // no-op if already exists
+    // Check if the user has already liked this post BEFORE upserting.
+    // The upsert itself is always a no-op on the update branch, so we cannot
+    // rely on its return value to detect whether a new row was created.
+    const existingLike = await this.prisma.likes.findUnique({
+      where: { user_id_post_id: { user_id: userId, post_id: postId } },
     });
 
-    // Increment likes_count
-    await this.prisma.posts.update({
-      where: { id: postId },
-      data: { likes_count: { increment: 1 } },
-    });
+    if (existingLike) {
+      // Already liked — do nothing, keep the count accurate.
+      return { message: 'Post already liked' };
+    }
+
+    // Create the like row and increment the counter atomically in a transaction.
+    await this.prisma.$transaction([
+      this.prisma.likes.create({ data: { user_id: userId, post_id: postId } }),
+      this.prisma.posts.update({
+        where: { id: postId },
+        data: { likes_count: { increment: 1 } },
+      }),
+    ]);
 
     // 🔔 Notify post author (skip if liking own post)
     if (post.user_id && post.user_id !== userId) {
-      await this.notifications.send(post.user_id, 'like', postId);
+      await this.notifications.send(post.user_id, 'like', postId, userId);
     }
+
+    await this.feedQueue.add('feed-update', {
+      userId,
+      action: 'reaction',
+    });
 
     return { message: 'Post liked' };
   }
+
 
   /**
    * DELETE /posts/:id/like — unlike a post
@@ -254,7 +274,7 @@ export class PostsService {
 
     // 🔔 Notify post author (skip if commenting on own post)
     if (post.user_id && post.user_id !== userId) {
-      await this.notifications.send(post.user_id, 'comment', postId);
+      await this.notifications.send(post.user_id, 'comment', postId, userId);
     }
 
     return comment;

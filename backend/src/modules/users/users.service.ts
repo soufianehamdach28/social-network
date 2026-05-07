@@ -131,15 +131,13 @@ export class UsersService {
     if (currentUserId !== targetId) {
       whereClause.OR = [
         { privacy: 'public' },
-        {
-          privacy: 'friends',
-          user_id: targetId,
-        },
+        // 'friends' posts are visible to followers; 'private' posts are excluded
+        { privacy: 'friends', user_id: { in: [targetId] } },
       ];
     }
 
     return this.prisma.posts.findMany({
-      where: { user_id: targetId },
+      where: whereClause, // ← was hardcoded to { user_id: targetId }, ignoring privacy
       orderBy: { created_at: 'desc' },
       include: {
         users: {

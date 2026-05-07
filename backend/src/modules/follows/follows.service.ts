@@ -1,12 +1,15 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 
 @Injectable()
 export class FollowsService {
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,
+    @InjectQueue('feed-updates') private feedQueue: Queue,
   ) {}
 
   /**
@@ -68,7 +71,7 @@ export class FollowsService {
       });
 
       // 🔔 Notify target user of follow request
-      await this.notifications.send(targetUserId, 'follow_request', currentUserId);
+      await this.notifications.send(targetUserId, 'follow_request', currentUserId, currentUserId);
 
       return { message: 'Follow request sent', status: 'pending' };
     }
@@ -82,7 +85,12 @@ export class FollowsService {
     });
 
     // 🔔 Notify target user of new follower
-    await this.notifications.send(targetUserId, 'follow', currentUserId);
+    await this.notifications.send(targetUserId, 'follow', currentUserId, currentUserId);
+
+    await this.feedQueue.add('feed-update', {
+      userId: currentUserId,
+      action: 'follow',
+    });
 
     return { message: 'User followed', status: 'following' };
   }
@@ -99,6 +107,11 @@ export class FollowsService {
             following_id: targetUserId,
           },
         },
+      });
+
+      await this.feedQueue.add('feed-update', {
+        userId: currentUserId,
+        action: 'unfollow',
       });
     } catch {
       throw new NotFoundException('You are not following this user');
