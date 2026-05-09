@@ -1,289 +1,333 @@
--- CreateSchema
-CREATE SCHEMA IF NOT EXISTS "public";
+-- ═══════════════════════════════════════════════════════════════
+-- Social Network — Full Database Schema (Upgraded)
+-- ═══════════════════════════════════════════════════════════════
 
--- CreateTable
-CREATE TABLE "activities" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "user_id" UUID,
-    "action" VARCHAR(255) NOT NULL,
-    "metadata" JSONB,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
+-- Extensions
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
-    CONSTRAINT "activities_pkey" PRIMARY KEY ("id")
+-- ═══════════════════════════════════════════════════════════════
+-- 👤 Users & Social Graph
+-- ═══════════════════════════════════════════════════════════════
+
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    first_last_name VARCHAR(255) NOT NULL,
+    bio TEXT,
+    avatar_url TEXT,
+    role VARCHAR(20) DEFAULT 'user',              -- user, moderator, admin
+    is_private BOOLEAN DEFAULT FALSE,
+    is_online BOOLEAN DEFAULT FALSE,
+    is_shadow_banned BOOLEAN DEFAULT FALSE,
+    last_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP,                          -- soft delete
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- CreateTable
-CREATE TABLE "blocked_users" (
-    "blocker_id" UUID NOT NULL,
-    "blocked_id" UUID NOT NULL,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "blocked_users_pkey" PRIMARY KEY ("blocker_id","blocked_id")
+CREATE TABLE sessions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    token TEXT NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    refresh_token TEXT,
+    refresh_expires_at TIMESTAMP,
+    device_name VARCHAR(255),
+    ip_address VARCHAR(45),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- CreateTable
-CREATE TABLE "comments" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "post_id" UUID,
-    "user_id" UUID,
-    "parent_id" UUID,
-    "content" TEXT NOT NULL,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "comments_pkey" PRIMARY KEY ("id")
+CREATE TABLE follows (
+    follower_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    following_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (follower_id, following_id)
 );
 
--- CreateTable
-CREATE TABLE "conversations" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "is_group" BOOLEAN DEFAULT false,
-    "title" VARCHAR(255),
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "conversations_pkey" PRIMARY KEY ("id")
+CREATE TABLE follow_requests (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    follower_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    following_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    status VARCHAR(50) DEFAULT 'pending', -- pending, accepted, rejected
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- CreateTable
-CREATE TABLE "event_responses" (
-    "event_id" UUID NOT NULL,
-    "user_id" UUID NOT NULL,
-    "response" VARCHAR(50),
-
-    CONSTRAINT "event_responses_pkey" PRIMARY KEY ("event_id","user_id")
+CREATE TABLE blocked_users (
+    blocker_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (blocker_id, blocked_id)
 );
 
--- CreateTable
-CREATE TABLE "events" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "group_id" UUID,
-    "creator_id" UUID,
-    "title" VARCHAR(255) NOT NULL,
-    "description" TEXT,
-    "event_date" TIMESTAMP(6) NOT NULL,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "events_pkey" PRIMARY KEY ("id")
+CREATE TABLE muted_users (
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    muted_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, muted_id)
 );
 
--- CreateTable
-CREATE TABLE "follow_requests" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "follower_id" UUID,
-    "following_id" UUID,
-    "status" VARCHAR(50) DEFAULT 'pending',
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
+-- ═══════════════════════════════════════════════════════════════
+-- 📝 Posts & Interactions
+-- ═══════════════════════════════════════════════════════════════
 
-    CONSTRAINT "follow_requests_pkey" PRIMARY KEY ("id")
+CREATE TABLE posts (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    content TEXT,
+    image_url TEXT,
+    privacy VARCHAR(50) DEFAULT 'public', -- public, private, friends
+    likes_count INT DEFAULT 0,
+    comments_count INT DEFAULT 0,
+    reactions_count JSONB DEFAULT '{}',   -- {"like": 5, "love": 2, "laugh": 1}
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- CreateTable
-CREATE TABLE "follows" (
-    "follower_id" UUID NOT NULL,
-    "following_id" UUID NOT NULL,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "follows_pkey" PRIMARY KEY ("follower_id","following_id")
+CREATE TABLE comments (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    post_id UUID REFERENCES posts(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    parent_id UUID REFERENCES comments(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- CreateTable
-CREATE TABLE "group_members" (
-    "group_id" UUID NOT NULL,
-    "user_id" UUID NOT NULL,
-    "role" VARCHAR(50) DEFAULT 'member',
-    "status" VARCHAR(50) DEFAULT 'joined',
-    "joined_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "group_members_pkey" PRIMARY KEY ("group_id","user_id")
+-- Legacy likes table (kept for backward compatibility during migration)
+CREATE TABLE likes (
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    post_id UUID REFERENCES posts(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, post_id)
 );
 
--- CreateTable
-CREATE TABLE "group_posts" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "group_id" UUID,
-    "user_id" UUID,
-    "content" TEXT NOT NULL,
-    "image_url" TEXT,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "group_posts_pkey" PRIMARY KEY ("id")
+-- New reactions table (replaces binary likes with typed reactions)
+CREATE TABLE reactions (
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    post_id UUID REFERENCES posts(id) ON DELETE CASCADE,
+    type VARCHAR(20) NOT NULL,            -- like, love, laugh, wow, sad
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, post_id)
 );
 
--- CreateTable
-CREATE TABLE "groups" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "creator_id" UUID,
-    "title" VARCHAR(255) NOT NULL,
-    "description" TEXT,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "groups_pkey" PRIMARY KEY ("id")
+CREATE TABLE saved_posts (
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    post_id UUID REFERENCES posts(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, post_id)
 );
 
--- CreateTable
-CREATE TABLE "likes" (
-    "user_id" UUID NOT NULL,
-    "post_id" UUID NOT NULL,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
+-- ═══════════════════════════════════════════════════════════════
+-- 📸 Stories (Ephemeral Content)
+-- ═══════════════════════════════════════════════════════════════
 
-    CONSTRAINT "likes_pkey" PRIMARY KEY ("user_id","post_id")
+CREATE TABLE stories (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    media_url TEXT NOT NULL,
+    media_type VARCHAR(20) DEFAULT 'image', -- image, video
+    caption TEXT,
+    expires_at TIMESTAMP NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- CreateTable
-CREATE TABLE "messages" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "conversation_id" UUID,
-    "sender_id" UUID,
-    "content" TEXT NOT NULL,
-    "status" VARCHAR(50) DEFAULT 'sent',
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "messages_pkey" PRIMARY KEY ("id")
+CREATE TABLE story_views (
+    story_id UUID REFERENCES stories(id) ON DELETE CASCADE,
+    viewer_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    viewed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (story_id, viewer_id)
 );
 
--- CreateTable
-CREATE TABLE "notifications" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "user_id" UUID,
-    "type" VARCHAR(100) NOT NULL,
-    "reference_id" UUID,
-    "is_read" BOOLEAN DEFAULT false,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
+-- ═══════════════════════════════════════════════════════════════
+-- 🖼️ Media Uploads
+-- ═══════════════════════════════════════════════════════════════
 
-    CONSTRAINT "notifications_pkey" PRIMARY KEY ("id")
+CREATE TABLE media (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    original_url TEXT NOT NULL,
+    thumbnail_url TEXT,
+    mime_type VARCHAR(100),
+    size_bytes BIGINT,
+    width INT,
+    height INT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- CreateTable
-CREATE TABLE "posts" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "user_id" UUID,
-    "content" TEXT,
-    "image_url" TEXT,
-    "privacy" VARCHAR(50) DEFAULT 'public',
-    "likes_count" INTEGER DEFAULT 0,
-    "comments_count" INTEGER DEFAULT 0,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
+-- ═══════════════════════════════════════════════════════════════
+-- 🏷️ Hashtags & Trending
+-- ═══════════════════════════════════════════════════════════════
 
-    CONSTRAINT "posts_pkey" PRIMARY KEY ("id")
+CREATE TABLE hashtags (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) UNIQUE NOT NULL,
+    usage_count INT DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- CreateTable
-CREATE TABLE "saved_posts" (
-    "user_id" UUID NOT NULL,
-    "post_id" UUID NOT NULL,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "saved_posts_pkey" PRIMARY KEY ("user_id","post_id")
+CREATE TABLE post_hashtags (
+    post_id UUID REFERENCES posts(id) ON DELETE CASCADE,
+    hashtag_id UUID REFERENCES hashtags(id) ON DELETE CASCADE,
+    PRIMARY KEY (post_id, hashtag_id)
 );
 
--- CreateTable
-CREATE TABLE "sessions" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "user_id" UUID,
-    "token" TEXT NOT NULL,
-    "expires_at" TIMESTAMP(6) NOT NULL,
+-- ═══════════════════════════════════════════════════════════════
+-- 👥 Groups & Events
+-- ═══════════════════════════════════════════════════════════════
 
-    CONSTRAINT "sessions_pkey" PRIMARY KEY ("id")
+CREATE TABLE groups (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    creator_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    cover_url TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- CreateTable
-CREATE TABLE "users" (
-    "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
-    "email" VARCHAR(255) NOT NULL,
-    "password_hash" VARCHAR(255) NOT NULL,
-    "first_last_name" VARCHAR(255) NOT NULL,
-    "avatar_url" TEXT,
-    "is_private" BOOLEAN DEFAULT false,
-    "is_online" BOOLEAN DEFAULT false,
-    "last_seen" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-    "created_at" TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "users_pkey" PRIMARY KEY ("id")
+CREATE TABLE group_members (
+    group_id UUID REFERENCES groups(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    role VARCHAR(50) DEFAULT 'member', -- admin, moderator, member
+    status VARCHAR(50) DEFAULT 'joined', -- invited, joined
+    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (group_id, user_id)
 );
 
--- CreateIndex
-CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
+CREATE TABLE group_posts (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    group_id UUID REFERENCES groups(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    image_url TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- AddForeignKey
-ALTER TABLE "activities" ADD CONSTRAINT "activities_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE TABLE events (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    group_id UUID REFERENCES groups(id) ON DELETE CASCADE,
+    creator_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    event_date TIMESTAMP NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- AddForeignKey
-ALTER TABLE "blocked_users" ADD CONSTRAINT "blocked_users_blocked_id_fkey" FOREIGN KEY ("blocked_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE TABLE event_responses (
+    event_id UUID REFERENCES events(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    response VARCHAR(50), -- going, maybe, not_going
+    PRIMARY KEY (event_id, user_id)
+);
 
--- AddForeignKey
-ALTER TABLE "blocked_users" ADD CONSTRAINT "blocked_users_blocker_id_fkey" FOREIGN KEY ("blocker_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- ═══════════════════════════════════════════════════════════════
+-- 💬 Chat & Notifications
+-- ═══════════════════════════════════════════════════════════════
 
--- AddForeignKey
-ALTER TABLE "comments" ADD CONSTRAINT "comments_parent_id_fkey" FOREIGN KEY ("parent_id") REFERENCES "comments"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE TABLE conversations (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    is_group BOOLEAN DEFAULT FALSE,
+    title VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- AddForeignKey
-ALTER TABLE "comments" ADD CONSTRAINT "comments_post_id_fkey" FOREIGN KEY ("post_id") REFERENCES "posts"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE TABLE conversation_participants (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    conversation_id UUID REFERENCES conversations(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (conversation_id, user_id)
+);
 
--- AddForeignKey
-ALTER TABLE "comments" ADD CONSTRAINT "comments_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE TABLE messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    conversation_id UUID REFERENCES conversations(id) ON DELETE CASCADE,
+    sender_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    status VARCHAR(50) DEFAULT 'sent', -- sent, delivered, seen
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- AddForeignKey
-ALTER TABLE "event_responses" ADD CONSTRAINT "event_responses_event_id_fkey" FOREIGN KEY ("event_id") REFERENCES "events"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE TABLE notifications (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    type VARCHAR(100) NOT NULL, -- like, comment, follow, message, reaction
+    reference_id UUID, -- ID to the related entity
+    is_read BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- AddForeignKey
-ALTER TABLE "event_responses" ADD CONSTRAINT "event_responses_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE TABLE notification_preferences (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    likes BOOLEAN DEFAULT TRUE,
+    comments BOOLEAN DEFAULT TRUE,
+    follows BOOLEAN DEFAULT TRUE,
+    messages BOOLEAN DEFAULT TRUE,
+    group_activity BOOLEAN DEFAULT TRUE,
+    email_enabled BOOLEAN DEFAULT FALSE,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- AddForeignKey
-ALTER TABLE "events" ADD CONSTRAINT "events_creator_id_fkey" FOREIGN KEY ("creator_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- ═══════════════════════════════════════════════════════════════
+-- 🛡️ Moderation & Reports
+-- ═══════════════════════════════════════════════════════════════
 
--- AddForeignKey
-ALTER TABLE "events" ADD CONSTRAINT "events_group_id_fkey" FOREIGN KEY ("group_id") REFERENCES "groups"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE TABLE reports (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    reporter_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    target_type VARCHAR(20) NOT NULL,     -- user, post, comment, group
+    target_id UUID NOT NULL,
+    reason VARCHAR(50) NOT NULL,          -- spam, harassment, hate_speech, nudity, other
+    description TEXT,
+    status VARCHAR(20) DEFAULT 'pending', -- pending, reviewed, resolved, dismissed
+    reviewed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- AddForeignKey
-ALTER TABLE "follow_requests" ADD CONSTRAINT "follow_requests_follower_id_fkey" FOREIGN KEY ("follower_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- ═══════════════════════════════════════════════════════════════
+-- 📊 Activities (simplified — essential tracking only)
+-- ═══════════════════════════════════════════════════════════════
 
--- AddForeignKey
-ALTER TABLE "follow_requests" ADD CONSTRAINT "follow_requests_following_id_fkey" FOREIGN KEY ("following_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+CREATE TABLE activities (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    action VARCHAR(255) NOT NULL,
+    metadata JSONB,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- AddForeignKey
-ALTER TABLE "follows" ADD CONSTRAINT "follows_follower_id_fkey" FOREIGN KEY ("follower_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- ═══════════════════════════════════════════════════════════════
+-- 🚀 PERFORMANCE INDEXES
+-- ═══════════════════════════════════════════════════════════════
 
--- AddForeignKey
-ALTER TABLE "follows" ADD CONSTRAINT "follows_following_id_fkey" FOREIGN KEY ("following_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- Feed performance
+CREATE INDEX idx_posts_user_created ON posts(user_id, created_at DESC);
+CREATE INDEX idx_posts_privacy_created ON posts(privacy, created_at DESC);
+CREATE INDEX idx_follows_follower ON follows(follower_id);
+CREATE INDEX idx_follows_following ON follows(following_id);
 
--- AddForeignKey
-ALTER TABLE "group_members" ADD CONSTRAINT "group_members_group_id_fkey" FOREIGN KEY ("group_id") REFERENCES "groups"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- Search performance (trigram for fuzzy matching)
+CREATE INDEX idx_users_name_trgm ON users USING GIN (first_last_name gin_trgm_ops);
+CREATE INDEX idx_posts_content_trgm ON posts USING GIN (content gin_trgm_ops);
+CREATE INDEX idx_groups_title_trgm ON groups USING GIN (title gin_trgm_ops);
 
--- AddForeignKey
-ALTER TABLE "group_members" ADD CONSTRAINT "group_members_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- Chat performance
+CREATE INDEX idx_messages_conversation ON messages(conversation_id, created_at DESC);
+CREATE INDEX idx_conv_participants ON conversation_participants(user_id);
 
--- AddForeignKey
-ALTER TABLE "group_posts" ADD CONSTRAINT "group_posts_group_id_fkey" FOREIGN KEY ("group_id") REFERENCES "groups"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- Notifications
+CREATE INDEX idx_notifications_user_read ON notifications(user_id, is_read, created_at DESC);
 
--- AddForeignKey
-ALTER TABLE "group_posts" ADD CONSTRAINT "group_posts_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- Stories (expiration queries)
+CREATE INDEX idx_stories_expires ON stories(expires_at);
+CREATE INDEX idx_stories_user ON stories(user_id, created_at DESC);
 
--- AddForeignKey
-ALTER TABLE "groups" ADD CONSTRAINT "groups_creator_id_fkey" FOREIGN KEY ("creator_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE NO ACTION;
+-- Hashtags (trending queries)
+CREATE INDEX idx_hashtags_usage ON hashtags(usage_count DESC);
 
--- AddForeignKey
-ALTER TABLE "likes" ADD CONSTRAINT "likes_post_id_fkey" FOREIGN KEY ("post_id") REFERENCES "posts"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+-- Sessions (token lookup)
+CREATE INDEX idx_sessions_token ON sessions(token);
+CREATE INDEX idx_sessions_user ON sessions(user_id);
 
--- AddForeignKey
-ALTER TABLE "likes" ADD CONSTRAINT "likes_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "messages" ADD CONSTRAINT "messages_conversation_id_fkey" FOREIGN KEY ("conversation_id") REFERENCES "conversations"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "messages" ADD CONSTRAINT "messages_sender_id_fkey" FOREIGN KEY ("sender_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "notifications" ADD CONSTRAINT "notifications_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "posts" ADD CONSTRAINT "posts_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "saved_posts" ADD CONSTRAINT "saved_posts_post_id_fkey" FOREIGN KEY ("post_id") REFERENCES "posts"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "saved_posts" ADD CONSTRAINT "saved_posts_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
--- AddForeignKey
-ALTER TABLE "sessions" ADD CONSTRAINT "sessions_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
+-- Reactions
+CREATE INDEX idx_reactions_post ON reactions(post_id);

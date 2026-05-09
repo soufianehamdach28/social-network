@@ -1,5 +1,11 @@
 # 🚀 Full Stack Social Network (NestJS + Next.js + PostgreSQL)
 
+![NestJS](https://img.shields.io/badge/NestJS-E0234E?style=for-the-badge&logo=nestjs&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-000000?style=for-the-badge&logo=next.js&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?style=for-the-badge&logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)
+
 ---
 
 # 📌 1. Project Overview
@@ -166,3 +172,52 @@ Docker ensures the application runs consistently across any environment using is
 This architecture is **scalable**, **maintainable**, and strictly follows **industry standards**. By completing this, you implement core full-stack features: scalable database schema design, real-time connection management, security, and smart algorithms.
 
 🔥 **This is a production-ready architecture.**
+
+---
+
+# 🚀 11. Quick Start (Run Locally)
+
+The easiest way to run the entire application is using Docker. The provided `docker-compose.yml` sets up the Database, Redis, MinIO, Backend, and Frontend automatically.
+
+## Prerequisites
+* **Docker** & **Docker Compose** installed on your machine.
+* **Git** to clone the repository.
+
+## Installation Steps
+
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/soufianehamdach28/social-network.git
+   cd social-network
+   ```
+
+2. **Start the application with Docker Compose**
+   ```bash
+   docker-compose up -d
+   ```
+
+3. **Access the Application**
+   * **Frontend:** http://localhost:3000
+   * **Backend API:** http://localhost:8000
+   * **MinIO Console:** http://localhost:9001 (Credentials: `minioadmin` / `minioadmin`)
+   * **PostgreSQL:** `localhost:5432`
+
+*Note: The backend container automatically installs dependencies, generates the Prisma client, and applies database migrations upon startup.*
+
+---
+
+# 🤝 12. Contributing
+
+Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
+
+1. Fork the Project
+2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
+3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
+4. Push to the Branch (`git push origin feature/AmazingFeature`)
+5. Open a Pull Request
+
+---
+
+# 📄 13. License
+
+Distributed under the MIT License. See `LICENSE` for more information.
