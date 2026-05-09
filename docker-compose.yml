@@ -65,6 +65,7 @@ services:
       - MINIO_SECRET_KEY=minioadmin
       - MINIO_BUCKET=social-network
       - MINIO_USE_SSL=false
+      - JWT_SECRET=supersecretjwtkey123
     volumes:
       - ./backend:/usr/src/app
       - /usr/src/app/node_modules # Avoid overwriting node_modules from container
