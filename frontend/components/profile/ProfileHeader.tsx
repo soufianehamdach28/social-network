@@ -3,8 +3,7 @@
 import { UserProfile, useUserStore } from '@/store/useUserStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '../ui/Avatar';
-import { Button } from '../ui/Button';
-import { UserPlus, UserCheck, Clock, Shield, MessageSquare } from 'lucide-react';
+import { Lock, Mail } from 'lucide-react';
 import { useState } from 'react';
 import { EditProfileModal } from './EditProfileModal';
 import { useChatStore } from '@/store/useChatStore';
@@ -15,19 +14,15 @@ interface ProfileHeaderProps {
 }
 
 export function ProfileHeader({ profile }: ProfileHeaderProps) {
-  const currentUser = useAuthStore(state => state.user);
-  const { followStatuses, toggleFollow } = useUserStore();
+  const currentUser = useAuthStore((state) => state.user);
+  const { followStatuses, toggleFollow, fetchProfile } = useUserStore();
   const followStatus = followStatuses[profile.id] || 'none';
 
   const isCurrentUser = currentUser?.id === profile.id;
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
   const router = useRouter();
-  const createConversation = useChatStore(state => state.createConversation);
-
-  const handleFollowClick = () => {
-    toggleFollow(profile.id);
-  };
+  const createConversation = useChatStore((state) => state.createConversation);
 
   const handleMessageClick = async () => {
     try {
@@ -38,95 +33,144 @@ export function ProfileHeader({ profile }: ProfileHeaderProps) {
     }
   };
 
-  const getFollowButton = () => {
-    if (isCurrentUser) {
-      return (
-        <>
-          <Button variant="secondary" onClick={() => setIsEditModalOpen(true)}>Edit Profile</Button>
-          <EditProfileModal 
-            open={isEditModalOpen} 
-            onClose={() => setIsEditModalOpen(false)} 
-            onSuccess={() => router.refresh()} 
-          />
-        </>
-      );
-    }
-
-    return (
-      <div style={{ display: 'flex', gap: 12 }}>
-        <Button variant="secondary" onClick={handleMessageClick}>
-          <MessageSquare size={18} style={{ marginRight: 8 }} />
-          Message
-        </Button>
-        {followStatus === 'following' ? (
-          <Button variant="secondary" onClick={handleFollowClick}>
-            <UserCheck size={18} style={{ marginRight: 8 }} />
-            Following
-          </Button>
-        ) : followStatus === 'requested' ? (
-          <Button variant="secondary" onClick={handleFollowClick}>
-            <Clock size={18} style={{ marginRight: 8 }} />
-            Requested
-          </Button>
-        ) : (
-          <Button variant="primary" onClick={handleFollowClick}>
-            <UserPlus size={18} style={{ marginRight: 8 }} />
-            Follow
-          </Button>
-        )}
-      </div>
-    );
-  };
-
-  const fullName = `${profile.firstName} ${profile.lastName}`;
+  const fullName = `${profile.firstName} ${profile.lastName}`.trim();
+  const handle = `@${profile.firstName.toLowerCase()}${profile.lastName.toLowerCase()}`.replace(
+    /\s+/g,
+    '',
+  );
 
   return (
-    <div style={{ 
-      background: 'var(--bg-surface)', 
-      border: '1px solid var(--border)', 
-      borderRadius: 'var(--radius-lg)', 
-      overflow: 'hidden',
-      marginBottom: 24,
-      boxShadow: 'var(--shadow-sm)'
-    }}>
-      {/* Cover Image Placeholder */}
-      <div style={{ height: 160, background: 'linear-gradient(to right, var(--primary), var(--accent))' }} />
-      
-      <div style={{ padding: '0 24px 24px', position: 'relative' }}>
-        <div style={{ 
-          display: 'flex', 
-          justifyContent: 'space-between', 
-          alignItems: 'flex-end',
-          marginTop: -40,
-          marginBottom: 16
-        }}>
-          <div style={{ 
-            border: '4px solid var(--bg-surface)', 
-            borderRadius: '50%',
-            background: 'var(--bg-surface)' 
-          }}>
-            <Avatar size="lg" name={fullName} src={profile.avatarUrl} style={{ width: 100, height: 100, fontSize: 32 }} />
+    <div style={{ borderBottom: '1px solid var(--border)' }}>
+      {/* Edge-to-edge Banner */}
+      <div className="x-profile-banner" />
+
+      <div style={{ padding: '0 16px 16px', position: 'relative' }}>
+        {/* Overlapping Avatar + Action Row */}
+        <div className="x-profile-top-row">
+          <div className="x-profile-avatar-ring">
+            <Avatar
+              size="xl"
+              name={fullName}
+              src={profile.avatarUrl}
+              className="x-profile-avatar"
+            />
           </div>
-          
-          <div style={{ marginBottom: 8 }}>
-            {getFollowButton()}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingBottom: 4 }}>
+            {isCurrentUser ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-md"
+                  onClick={() => setIsEditModalOpen(true)}
+                >
+                  Edit profile
+                </button>
+                <EditProfileModal
+                  open={isEditModalOpen}
+                  profile={profile}
+                  onClose={() => setIsEditModalOpen(false)}
+                  onSuccess={() => {
+                    fetchProfile(profile.id);
+                    router.refresh();
+                  }}
+                />
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleMessageClick}
+                  aria-label="Send direct message"
+                  title="Message"
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: '50%',
+                    background: 'transparent',
+                    border: '1px solid var(--border-strong)',
+                    color: 'var(--text-primary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Mail size={18} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => toggleFollow(profile.id)}
+                  className={
+                    followStatus === 'none' ? 'btn btn-cta btn-md' : 'btn btn-secondary btn-md'
+                  }
+                >
+                  {followStatus === 'following'
+                    ? 'Following'
+                    : followStatus === 'pending'
+                      ? 'Requested'
+                      : 'Follow'}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
-        <div>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-            {fullName}
-            {profile.isPrivate && <Shield size={16} color="var(--text-muted)" aria-label="Private account" />}
-          </h1>
-          <p style={{ color: 'var(--text-muted)', margin: '0 0 16px 0', fontSize: 15 }}>
-            @{profile.firstName.toLowerCase()}{profile.lastName.toLowerCase()}
-          </p>
-          
-          {profile.bio && (
-            <p style={{ color: 'var(--text-secondary)', margin: 0, fontSize: 15, lineHeight: 1.5 }}>
-              {profile.bio}
-            </p>
+        {/* Name, Handle, Bio */}
+        <h1
+          style={{
+            fontSize: 20,
+            fontWeight: 800,
+            color: 'var(--text-primary)',
+            margin: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          <span>{fullName}</span>
+          {profile.isPrivate && (
+            <Lock size={16} color="var(--text-primary)" aria-label="Private account" />
           )}
+        </h1>
+        <p style={{ color: 'var(--text-secondary)', margin: '2px 0 12px', fontSize: 15 }}>
+          {handle}
+        </p>
+
+        {profile.bio && (
+          <p
+            style={{
+              color: 'var(--text-primary)',
+              margin: '0 0 12px',
+              fontSize: 15,
+              lineHeight: 1.45,
+            }}
+          >
+            {profile.bio}
+          </p>
+        )}
+
+        {/* Inline X Following / Followers Counts */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 18, fontSize: 14 }}>
+          <div>
+            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+              {profile.followingCount}
+            </span>{' '}
+            <span style={{ color: 'var(--text-secondary)' }}>Following</span>
+          </div>
+          <div>
+            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+              {profile.followersCount}
+            </span>{' '}
+            <span style={{ color: 'var(--text-secondary)' }}>Followers</span>
+          </div>
+          <div>
+            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+              {profile.postsCount}
+            </span>{' '}
+            <span style={{ color: 'var(--text-secondary)' }}>Posts</span>
+          </div>
         </div>
       </div>
     </div>

@@ -3,12 +3,10 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { loginSchema, LoginValues } from '@/lib/validations/auth';
-import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useToast } from '@/components/ui/Toast';
 import { useRouter } from 'next/navigation';
-import api from '@/lib/axios';
 import Link from 'next/link';
 
 export default function LoginPage() {
@@ -27,29 +25,44 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginValues) => {
     try {
       await login(data);
-      toast('Successfully logged in!', 'success');
+      toast('Welcome back to Sayplaza!', 'success');
       router.push('/');
     } catch (error: any) {
-      toast(error.response?.data?.message || 'Failed to login. Please check your credentials.', 'error');
+      toast(
+        error.response?.data?.message || 'Failed to sign in. Please check your credentials.',
+        'error',
+      );
     }
   };
 
   return (
-    <div style={{ padding: '32px 24px', background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', width: '100%', maxWidth: 400, boxShadow: 'var(--shadow-lg)' }}>
-      <div style={{ textAlign: 'center', marginBottom: 32 }}>
-        <h1 style={{ fontSize: '1.5rem', marginBottom: 8, color: 'var(--text-primary)' }}>Welcome Back</h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Log in to your account to continue</p>
-      </div>
+    <div>
+      <h2
+        style={{
+          fontSize: '1.75rem',
+          fontWeight: 800,
+          marginBottom: 8,
+          color: 'var(--text-primary)',
+        }}
+      >
+        Sign in to Sayplaza
+      </h2>
+      <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 28 }}>
+        Enter your credentials to pick up where you left off.
+      </p>
 
-      <form onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <form
+        onSubmit={handleSubmit(onSubmit)}
+        style={{ display: 'flex', flexDirection: 'column', gap: 18 }}
+      >
         <Input
           label="Email"
           type="email"
-          placeholder="you@example.com"
+          placeholder="demo@social.dev"
           error={errors.email?.message}
           {...register('email')}
         />
-        
+
         <Input
           label="Password"
           type="password"
@@ -58,15 +71,28 @@ export default function LoginPage() {
           {...register('password')}
         />
 
-        <Button type="submit" fullWidth variant="primary" loading={isSubmitting} style={{ marginTop: 8 }}>
-          Log in
-        </Button>
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className={`btn btn-cta btn-lg btn-full ${isSubmitting ? 'btn-disabled' : ''}`}
+          style={{ marginTop: 8 }}
+        >
+          {isSubmitting ? 'Signing in...' : 'Sign in'}
+        </button>
       </form>
 
-      <div style={{ textAlign: 'center', marginTop: 24, fontSize: 14 }}>
-        <span style={{ color: 'var(--text-secondary)' }}>Don't have an account? </span>
-        <Link href="/register" style={{ color: 'var(--accent)', fontWeight: 600, textDecoration: 'none' }}>
-          Sign up
+      <div
+        style={{
+          marginTop: 28,
+          paddingTop: 22,
+          borderTop: '1px solid var(--border)',
+        }}
+      >
+        <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 }}>
+          New to Sayplaza?
+        </p>
+        <Link href="/register" className="btn btn-secondary btn-lg btn-full">
+          Create an account
         </Link>
       </div>
     </div>

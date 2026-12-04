@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useGroupStore } from '@/store/useGroupStore';
 import { useAuthStore } from '@/store/useAuthStore';
-import { Button } from '@/components/ui/Button';
-import { Users, Calendar, MessageSquare, Loader2, ArrowLeft } from 'lucide-react';
+import { Avatar } from '@/components/ui/Avatar';
+import { Users, Calendar, Loader2, ArrowLeft, Shield } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { PostCard } from '@/components/posts/PostCard';
+import Link from 'next/link';
 import { GroupFeedInput } from '@/components/groups/GroupFeedInput';
+import { cn, formatRelativeTime } from '@/lib/utils';
 
 interface GroupPageProps {
   params: Promise<{
@@ -19,195 +20,258 @@ export default function GroupPage({ params }: GroupPageProps) {
   const unwrappedParams = React.use(params);
   const groupId = unwrappedParams.id;
   const router = useRouter();
-  
-  const { 
-    currentGroup, 
-    groupPosts, 
-    groupEvents, 
-    fetchGroup, 
-    fetchGroupPosts, 
-    fetchGroupEvents, 
-    joinGroup, 
+  const [activeTab, setActiveTab] = useState<'posts' | 'events'>('posts');
+
+  const {
+    currentGroup,
+    groupPosts,
+    groupEvents,
+    fetchGroup,
+    fetchGroupPosts,
+    fetchGroupEvents,
+    joinGroup,
     leaveGroup,
-    isLoading 
+    clearCurrentGroup,
+    isLoading,
   } = useGroupStore();
-  const currentUser = useAuthStore(state => state.user);
+  const currentUser = useAuthStore((state) => state.user);
 
   useEffect(() => {
     fetchGroup(groupId);
     fetchGroupPosts(groupId);
     fetchGroupEvents(groupId);
-  }, [groupId, fetchGroup, fetchGroupPosts, fetchGroupEvents]);
+    return () => {
+      clearCurrentGroup();
+    };
+  }, [groupId, fetchGroup, fetchGroupPosts, fetchGroupEvents, clearCurrentGroup]);
 
   if (isLoading && !currentGroup) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', padding: '100px 0' }}>
-        <Loader2 className="animate-spin" size={40} color="var(--primary)" />
+        <Loader2 className="animate-spin" size={32} color="var(--accent)" />
       </div>
     );
   }
 
   if (!currentGroup) {
     return (
-      <div style={{ textAlign: 'center', padding: '100px 0' }}>
-        <h1 style={{ color: 'var(--text-primary)' }}>Group not found</h1>
-        <Button onClick={() => router.push('/groups')}>Back to Groups</Button>
+      <div style={{ textAlign: 'center', padding: '100px 24px' }}>
+        <h1 style={{ color: 'var(--text-primary)', marginBottom: 12 }}>Community not found</h1>
+        <button type="button" className="btn btn-cta btn-md" onClick={() => router.push('/groups')}>
+          Back to Communities
+        </button>
       </div>
     );
   }
 
-  const isMember = currentGroup.isMember;
+  const isMember = Boolean(currentGroup.isMember);
+  const isCreator = Boolean(currentUser?.id && currentGroup.creatorId === currentUser.id);
 
   return (
-    <div style={{ maxWidth: 800, margin: '0 auto', padding: '24px 16px' }}>
-      <button 
-        onClick={() => router.back()}
-        style={{ 
-          background: 'none', 
-          border: 'none', 
-          color: 'var(--text-secondary)', 
-          display: 'flex', 
-          alignItems: 'center', 
-          gap: 8, 
-          cursor: 'pointer',
-          marginBottom: 24,
-          fontSize: 14
-        }}
-      >
-        <ArrowLeft size={18} />
-        Back
-      </button>
+    <div>
+      {/* Sticky Header */}
+      <header className="x-sticky-header">
+        <div className="x-header-bar" style={{ justifyContent: 'flex-start', gap: 20 }}>
+          <button
+            type="button"
+            onClick={() => router.back()}
+            className="modal-close"
+            aria-label="Go back"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <div>
+            <h1 className="x-header-title">{currentGroup.title}</h1>
+            <div className="x-header-subtitle">{currentGroup.memberCount} members</div>
+          </div>
+        </div>
+      </header>
 
-      <div style={{ 
-        background: 'var(--bg-surface)', 
-        border: '1px solid var(--border)', 
-        borderRadius: 'var(--radius-lg)', 
-        overflow: 'hidden',
-        marginBottom: 32,
-        boxShadow: 'var(--shadow-sm)'
-      }}>
-        <div style={{ height: 160, background: 'linear-gradient(to right, var(--primary), var(--accent))' }} />
-        <div style={{ padding: 24 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <div>
-              <h1 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
-                {currentGroup.title}
-              </h1>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16, color: 'var(--text-muted)', fontSize: 14 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Users size={18} />
-                  {currentGroup.memberCount || 0} members
-                </span>
-                <span>•</span>
-                <span>Created {new Date(currentGroup.createdAt).toLocaleDateString()}</span>
-              </div>
-            </div>
-            
-            {isMember ? (
-              <Button variant="secondary" onClick={() => leaveGroup(currentGroup.id)}>
-                Leave Group
-              </Button>
+      {/* Edge-to-edge Community Banner & Bio */}
+      <div style={{ borderBottom: '1px solid var(--border)' }}>
+        <div
+          style={{
+            height: 150,
+            background: 'var(--banner-gradient)',
+          }}
+        />
+        <div style={{ padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+            <h2 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+              {currentGroup.title}
+            </h2>
+
+            {isCreator ? (
+              <span className="badge badge-primary badge-md" style={{ gap: 5 }}>
+                <Shield size={13} />
+                Admin
+              </span>
+            ) : isMember ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => leaveGroup(currentGroup.id)}
+              >
+                Joined
+              </button>
             ) : (
-              <Button variant="primary" onClick={() => joinGroup(currentGroup.id)}>
-                Join Group
-              </Button>
+              <button
+                type="button"
+                className="btn btn-cta btn-sm"
+                onClick={() => joinGroup(currentGroup.id)}
+              >
+                Join
+              </button>
             )}
           </div>
-          
-          <div style={{ marginTop: 24 }}>
-            <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 8 }}>About</h3>
-            <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
+
+          {currentGroup.description && (
+            <p style={{ color: 'var(--text-primary)', fontSize: 15, margin: '10px 0 12px', lineHeight: 1.45 }}>
               {currentGroup.description}
             </p>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 14, color: 'var(--text-secondary)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Users size={15} />
+              <strong style={{ color: 'var(--text-primary)' }}>{currentGroup.memberCount}</strong> Members
+            </span>
+            <span>·</span>
+            <span>Created {new Date(currentGroup.createdAt).toLocaleDateString()}</span>
           </div>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 24 }}>
-        {/* Posts Section */}
-        <div>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <MessageSquare size={20} />
-            Group Feed
-          </h2>
-          
-          {!isMember ? (
-            <div style={{ 
-              padding: '40px 20px', 
-              textAlign: 'center', 
-              background: 'var(--bg-surface)', 
-              borderRadius: 'var(--radius-lg)',
-              border: '1px solid var(--border)',
-              color: 'var(--text-muted)'
-            }}>
-              Join this group to see the feed and participate.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <GroupFeedInput groupId={groupId} />
-              {groupPosts.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>
-                  No posts yet. Be the first to share something!
-                </div>
-              ) : (
-                groupPosts.map(post => (
-                  <PostCard 
-                    key={post.id} 
-                    post={{
-                      ...post,
-                      likesCount: 0,
-                      commentsCount: 0,
-                      hasLiked: false,
-                      comments: [],
-                      userId: post.userId,
-                    } as any} 
-                  />
-                ))
-              )}
-            </div>
-          )}
-        </div>
+      {/* X Tabs: Posts / Events */}
+      <div className="x-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'posts'}
+          onClick={() => setActiveTab('posts')}
+          className={cn('x-tab', activeTab === 'posts' && 'x-tab-active')}
+        >
+          Posts ({groupPosts.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'events'}
+          onClick={() => setActiveTab('events')}
+          className={cn('x-tab', activeTab === 'events' && 'x-tab-active')}
+        >
+          Events ({groupEvents.length})
+        </button>
+      </div>
 
-        {/* Events Section */}
-        <div>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Calendar size={20} />
-            Events
-          </h2>
-          
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {groupEvents.length === 0 ? (
-              <div style={{ 
-                padding: '24px 16px', 
-                textAlign: 'center', 
-                background: 'var(--bg-surface)', 
-                borderRadius: 'var(--radius-lg)',
-                border: '1px solid var(--border)',
-                color: 'var(--text-muted)',
-                fontSize: 14
-              }}>
-                No upcoming events.
+      {activeTab === 'posts' ? (
+        !isMember ? (
+          <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>
+            Join this community to view the feed and share posts.
+          </div>
+        ) : (
+          <div>
+            <GroupFeedInput groupId={groupId} />
+            {groupPosts.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>
+                No community posts yet. Start the conversation!
               </div>
             ) : (
-              groupEvents.map(event => (
-                <div key={event.id} style={{
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: 16
-                }}>
-                  <h4 style={{ margin: '0 0 4px 0', color: 'var(--text-primary)' }}>{event.title}</h4>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--primary)', marginBottom: 8 }}>
-                    <Calendar size={14} />
-                    {new Date(event.eventDate).toLocaleDateString()}
+              groupPosts.map((post) => (
+                <article key={post.id} className="x-post">
+                  <Link href={`/profile/${post.userId}`} style={{ flexShrink: 0 }}>
+                    <Avatar size="md" name={post.userName} src={post.userAvatar} />
+                  </Link>
+                  <div className="x-post-body">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                      <Link
+                        href={`/profile/${post.userId}`}
+                        style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}
+                      >
+                        {post.userName}
+                      </Link>
+                      <span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
+                        · {formatRelativeTime(post.createdAt, false)}
+                      </span>
+                    </div>
+                    <p
+                      style={{
+                        fontSize: 15,
+                        color: 'var(--text-primary)',
+                        lineHeight: 1.48,
+                        margin: 0,
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {post.content}
+                    </p>
+                    {post.imageUrl && (
+                      <div
+                        style={{
+                          marginTop: 12,
+                          borderRadius: 16,
+                          overflow: 'hidden',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        <img
+                          src={post.imageUrl}
+                          alt="Community post attachment"
+                          style={{ width: '100%', maxHeight: 420, objectFit: 'cover', display: 'block' }}
+                        />
+                      </div>
+                    )}
                   </div>
-                  <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>{event.description}</p>
-                </div>
+                </article>
               ))
             )}
           </div>
+        )
+      ) : (
+        <div>
+          {groupEvents.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>
+              No upcoming events in this community.
+            </div>
+          ) : (
+            groupEvents.map((event) => (
+              <div key={event.id} className="x-post">
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    background: 'var(--accent-muted)',
+                    color: 'var(--accent)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Calendar size={20} />
+                </div>
+                <div className="x-post-body">
+                  <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 4px' }}>
+                    {event.title}
+                  </h3>
+                  <div style={{ fontSize: 13, color: 'var(--accent)', fontWeight: 600, marginBottom: 6 }}>
+                    {new Date(event.eventDate).toLocaleString([], {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </div>
+                  {event.description && (
+                    <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0 }}>
+                      {event.description}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

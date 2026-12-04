@@ -2,127 +2,131 @@
 
 import { AppNotification, useNotificationStore } from '@/store/useNotificationStore';
 import { Avatar } from '../ui/Avatar';
-import { Heart, MessageCircle, UserPlus, Users } from 'lucide-react';
-import { formatDistanceToNow } from 'date-fns';
+import { Heart, MessageCircle, UserPlus, UserCheck, Users, Mail, Calendar, Bell } from 'lucide-react';
 import Link from 'next/link';
+import { formatRelativeTime } from '@/lib/utils';
 
 interface NotificationItemProps {
   notification: AppNotification;
 }
 
 export function NotificationItem({ notification }: NotificationItemProps) {
-  const markAsRead = useNotificationStore(state => state.markAsRead);
+  const markAsRead = useNotificationStore((state) => state.markAsRead);
 
   const getIcon = () => {
     switch (notification.type) {
       case 'like':
-        return <Heart size={20} fill="var(--danger)" color="var(--danger)" />;
+      case 'reaction':
+        return <Heart size={22} fill="var(--danger)" color="var(--danger)" />;
       case 'comment':
-        return <MessageCircle size={20} fill="var(--primary)" color="var(--primary)" />;
+        return <MessageCircle size={22} color="var(--accent)" />;
       case 'follow':
-        return <UserPlus size={20} color="var(--accent)" />;
+      case 'follow_request':
+        return <UserPlus size={22} color="var(--accent)" />;
+      case 'follow_accepted':
+        return <UserCheck size={22} color="var(--success)" />;
       case 'group_invite':
-        return <Users size={20} color="var(--success)" />;
+        return <Users size={22} color="var(--success)" />;
+      case 'message':
+        return <Mail size={22} color="var(--accent)" />;
+      case 'event':
+        return <Calendar size={22} color="var(--warning)" />;
+      default:
+        return <Bell size={22} color="var(--text-secondary)" />;
     }
   };
 
   const getMessage = () => {
     switch (notification.type) {
       case 'like':
-        return <span>liked your post.</span>;
+        return 'liked your post';
+      case 'reaction':
+        return 'reacted to your post';
       case 'comment':
-        return <span>commented on your post.</span>;
+        return 'replied to your post';
       case 'follow':
-        return <span>started following you.</span>;
+        return 'followed you';
+      case 'follow_request':
+        return 'requested to follow you';
+      case 'follow_accepted':
+        return 'accepted your follow request';
       case 'group_invite':
-        return <span>invited you to join a group.</span>;
+        return 'invited you to a community';
+      case 'message':
+        return 'sent you a message';
+      case 'event':
+        return 'created a community event';
+      default:
+        return 'interacted with you';
     }
   };
 
-  const getLink = () => {
+  const getLink = (): string => {
     switch (notification.type) {
       case 'like':
+      case 'reaction':
       case 'comment':
-        // In a real app, this would link to /post/[id]
-        return `/`; 
+        return '/';
       case 'follow':
-        return `/profile/${notification.actorId}`;
+      case 'follow_request':
+      case 'follow_accepted':
+        return notification.actorId && notification.actorId !== 'unknown'
+          ? `/profile/${notification.actorId}`
+          : '/';
       case 'group_invite':
-        return `/groups`;
-    }
-  };
-
-  const handleClick = () => {
-    if (!notification.isRead) {
-      markAsRead(notification.id);
+      case 'event':
+        return notification.referenceId ? `/groups/${notification.referenceId}` : '/groups';
+      case 'message':
+        return '/messages';
+      default:
+        return '/';
     }
   };
 
   return (
-    <Link 
-      href={getLink()} 
-      onClick={handleClick}
-      style={{ 
-        display: 'flex', 
-        padding: '16px 20px', 
-        gap: 16,
-        textDecoration: 'none',
-        background: notification.isRead ? 'var(--bg-surface)' : 'var(--bg-elevated)',
-        borderBottom: '1px solid var(--border)',
-        transition: 'background 0.2s',
-        position: 'relative'
+    <Link
+      href={getLink()}
+      onClick={() => {
+        if (!notification.isRead) markAsRead(notification.id);
       }}
-      className="hover:bg-[color:var(--bg-elevated)]"
+      className="x-post"
+      style={{
+        textDecoration: 'none',
+        background: notification.isRead ? 'transparent' : 'var(--bg-unread)',
+      }}
     >
-      {!notification.isRead && (
-        <div style={{
-          position: 'absolute',
-          top: 24,
-          left: 8,
-          width: 8,
-          height: 8,
-          borderRadius: '50%',
-          background: 'var(--primary)'
-        }} />
-      )}
-
-      <div style={{ position: 'relative', flexShrink: 0 }}>
-        <Avatar size="md" name={notification.actorName} src={notification.actorAvatar} />
-        <div style={{
-          position: 'absolute',
-          bottom: -4,
-          right: -4,
-          background: 'var(--bg-surface)',
-          borderRadius: '50%',
-          padding: 2,
-          display: 'flex'
-        }}>
-          {getIcon()}
-        </div>
+      <div style={{ width: 32, display: 'flex', justifyContent: 'flex-end', paddingTop: 4, flexShrink: 0 }}>
+        {getIcon()}
       </div>
 
       <div style={{ flex: 1, minWidth: 0 }}>
-        <p style={{ margin: '0 0 4px 0', fontSize: 15, color: 'var(--text-primary)', lineHeight: 1.4 }}>
-          <span style={{ fontWeight: 600 }}>{notification.actorName}</span>{' '}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+          <Avatar size="sm" name={notification.actorName} src={notification.actorAvatar} />
+          {!notification.isRead && (
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: 'var(--accent)',
+              }}
+            />
+          )}
+        </div>
+
+        <p style={{ margin: '0 0 4px', fontSize: 15, color: 'var(--text-primary)', lineHeight: 1.4 }}>
+          <strong style={{ fontWeight: 700 }}>{notification.actorName}</strong>{' '}
           <span style={{ color: 'var(--text-secondary)' }}>{getMessage()}</span>
         </p>
-        
+
         {notification.message && (
-          <p style={{ 
-            margin: '0 0 4px 0', 
-            fontSize: 14, 
-            color: 'var(--text-secondary)',
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden'
-          }}>
-            "{notification.message}"
+          <p style={{ margin: '0 0 4px', fontSize: 14, color: 'var(--text-secondary)' }}>
+            {notification.message}
           </p>
         )}
-        
-        <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-          {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true })}
+
+        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+          {formatRelativeTime(notification.createdAt, false)}
         </span>
       </div>
     </Link>

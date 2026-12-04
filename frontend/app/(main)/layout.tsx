@@ -1,17 +1,10 @@
-import { Sidebar } from '@/components/layout/Sidebar';
-import { BottomNav } from '@/components/layout/BottomNav';
 import { AuthWrapper } from '@/components/layout/AuthWrapper';
+import { MainShell } from '@/components/layout/MainShell';
 
 export default function MainLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthWrapper>
-      <div className="layout-container">
-        <Sidebar />
-        <main className="layout-main">
-          {children}
-        </main>
-        <BottomNav />
-      </div>
+      <MainShell>{children}</MainShell>
     </AuthWrapper>
   );
 }

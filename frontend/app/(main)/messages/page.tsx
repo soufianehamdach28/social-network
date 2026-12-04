@@ -1,19 +1,29 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useChatStore } from '@/store/useChatStore';
 import { ChatList } from '@/components/chat/ChatList';
 import { ChatWindow } from '@/components/chat/ChatWindow';
+import { cn } from '@/lib/utils';
 
-export default function MessagesPage() {
-  const { chats, fetchChats, isLoading, markAsRead } = useChatStore();
-  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+function MessagesContent() {
+  const searchParams = useSearchParams();
+  const initialChatParam = searchParams.get('chat');
+  const { chats, fetchChats, markAsRead } = useChatStore();
+  const [activeChatId, setActiveChatId] = useState<string | null>(initialChatParam);
 
   useEffect(() => {
     fetchChats();
   }, [fetchChats]);
 
-  const activeChat = chats.find(c => c.id === activeChatId) || null;
+  useEffect(() => {
+    if (initialChatParam) {
+      setActiveChatId(initialChatParam);
+    }
+  }, [initialChatParam]);
+
+  const activeChat = chats.find((c) => c.id === activeChatId) || null;
 
   useEffect(() => {
     if (activeChatId && activeChat?.unreadCount) {
@@ -22,46 +32,33 @@ export default function MessagesPage() {
   }, [activeChatId, activeChat?.unreadCount, markAsRead]);
 
   return (
-    <div style={{ 
-      display: 'grid', 
-      gridTemplateColumns: '320px 1fr', 
-      height: 'calc(100vh - 60px)', // adjust based on topnav/bottomnav if any
-      background: 'var(--bg-background)',
-      borderRight: '1px solid var(--border)' // align with sidebar layout
-    }}>
-      {/* Left Pane: Chat List */}
-      <div style={{ 
-        borderRight: '1px solid var(--border)', 
-        background: 'var(--bg-surface)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflowY: 'auto'
-      }}>
-        <div style={{ padding: '24px 16px 16px', borderBottom: '1px solid var(--border)' }}>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-            Messages
-          </h1>
-        </div>
-        <ChatList 
-          chats={chats} 
-          activeChatId={activeChatId} 
-          onSelectChat={setActiveChatId} 
-        />
+    <div className="x-messages-grid">
+      {/* Left Pane: DM List (hidden on mobile when a thread is open) */}
+      <div className={cn('x-messages-list', activeChat && 'x-messages-list-hidden')}>
+        <header className="x-sticky-header">
+          <div className="x-header-bar">
+            <h1 className="x-header-title">Messages</h1>
+          </div>
+        </header>
+        <ChatList chats={chats} activeChatId={activeChatId} onSelectChat={setActiveChatId} />
       </div>
 
-      {/* Right Pane: Chat Window */}
-      <div style={{ background: 'var(--bg-background)', height: '100%', overflow: 'hidden' }}>
-        <ChatWindow chat={activeChat} />
+      {/* Right Pane: Active Thread (hidden on mobile when no thread is open) */}
+      <div className={cn('x-messages-window', !activeChat && 'x-messages-window-hidden')}>
+        <ChatWindow chat={activeChat} onBack={() => setActiveChatId(null)} />
       </div>
-
-      {/* Global overrides for this specific page to ensure full height ignoring container padding if necessary */}
-      <style jsx global>{`
-        main {
-          padding: 0 !important;
-          height: 100vh;
-          overflow: hidden;
-        }
-      `}</style>
     </div>
+  );
+}
+
+export default function MessagesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div style={{ padding: 24, color: 'var(--text-secondary)' }}>Loading messages...</div>
+      }
+    >
+      <MessagesContent />
+    </Suspense>
   );
 }

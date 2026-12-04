@@ -1,36 +1,45 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { Home, Search, Bell, MessageSquare, Users } from 'lucide-react';
+import { Home, Compass, Bell, Mail, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-
 import { useNotificationStore } from '@/store/useNotificationStore';
 
 export function BottomNav() {
   const pathname = usePathname();
-  const unreadCount = useNotificationStore(state => state.unreadCount);
+  const unreadCount = useNotificationStore((state) => state.unreadCount);
 
   const links = [
-    { href: '/', icon: <Home size={24} /> },
-    { href: '/search', icon: <Search size={24} /> },
-    { href: '/groups', icon: <Users size={24} /> },
-    { href: '/notifications', icon: <Bell size={24} />, badge: unreadCount > 0 ? true : undefined },
-    { href: '/messages', icon: <MessageSquare size={24} />, badge: 1 },
+    { href: '/', icon: Home, label: 'Home' },
+    { href: '/search', icon: Compass, label: 'Explore' },
+    { href: '/groups', icon: Users, label: 'Communities' },
+    {
+      href: '/notifications',
+      icon: Bell,
+      label: 'Notifications',
+      badge: unreadCount > 0,
+    },
+    { href: '/messages', icon: Mail, label: 'Messages' },
   ];
 
   return (
-    <nav className="bottom-nav">
+    <nav className="bottom-nav" aria-label="Mobile navigation">
       {links.map((link) => {
-        const isActive = pathname === link.href;
+        const Icon = link.icon;
+        const isActive =
+          link.href === '/'
+            ? pathname === '/'
+            : pathname === link.href || pathname.startsWith(`${link.href}/`);
         return (
           <Link
             key={link.href}
             href={link.href}
+            aria-label={link.label}
             className={cn('bottom-nav-link', isActive && 'bottom-nav-link-active')}
           >
             <div className="bottom-nav-icon">
-              {link.icon}
+              <Icon size={22} strokeWidth={isActive ? 2.4 : 1.9} />
               {link.badge && <span className="bottom-nav-badge" />}
             </div>
           </Link>

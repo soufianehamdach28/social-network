@@ -2,8 +2,7 @@
 
 import { Chat } from '@/store/useChatStore';
 import { Avatar } from '../ui/Avatar';
-import { formatDistanceToNow } from 'date-fns';
-import { cn } from '@/lib/utils';
+import { cn, formatRelativeTime } from '@/lib/utils';
 
 interface ChatListProps {
   chats: Chat[];
@@ -64,7 +63,7 @@ export function ChatList({ chats, activeChatId, onSelectChat }: ChatListProps) {
                   {chat.participant.name}
                 </span>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  {formatDistanceToNow(new Date(chat.updatedAt), { addSuffix: false })}
+                  {formatRelativeTime(chat.updatedAt, false)}
                 </span>
               </div>
               

@@ -3,134 +3,207 @@
 import { useState } from 'react';
 import { UserProfile } from '@/store/useUserStore';
 import { Post } from '@/store/usePostStore';
+import { Group } from '@/store/useGroupStore';
 import { Avatar } from '../ui/Avatar';
-import { Button } from '../ui/Button';
 import { PostCard } from '../posts/PostCard';
+import { Loader2, Search, Users } from 'lucide-react';
 import Link from 'next/link';
+import { cn } from '@/lib/utils';
 
 interface SearchResultsProps {
   users: UserProfile[];
   posts: Post[];
+  groups?: Group[];
   isSearching: boolean;
   query: string;
 }
 
-export function SearchResults({ users, posts, isSearching, query }: SearchResultsProps) {
-  const [activeTab, setActiveTab] = useState<'users' | 'posts'>('users');
+export function SearchResults({
+  users,
+  posts,
+  groups = [],
+  isSearching,
+  query,
+}: SearchResultsProps) {
+  const [activeTab, setActiveTab] = useState<'people' | 'posts' | 'communities'>('people');
 
   if (!query) {
     return (
-      <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
-        <p style={{ fontSize: 18, marginBottom: 8, color: 'var(--text-primary)' }}>Find people and posts</p>
-        <p>Type above to start searching</p>
+      <div style={{ textAlign: 'center', padding: '72px 24px', color: 'var(--text-secondary)' }}>
+        <Search size={36} style={{ margin: '0 auto 12px', opacity: 0.55 }} />
+        <p style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 6 }}>
+          Explore Sayplaza
+        </p>
+        <p style={{ fontSize: 14, margin: 0 }}>
+          Search for people, #hashtags, posts, or communities.
+        </p>
       </div>
     );
   }
 
   if (isSearching) {
     return (
-      <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
-        <div className="spinner" style={{ margin: '0 auto 16px', width: 32, height: 32, border: '3px solid var(--border)', borderTopColor: 'var(--primary)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-        <p>Searching for "{query}"...</p>
+      <div style={{ display: 'flex', justifyContent: 'center', padding: '64px 0' }}>
+        <Loader2 className="animate-spin" size={28} color="var(--accent)" />
       </div>
     );
   }
 
   return (
     <div>
-      {/* Tabs */}
-      <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', marginBottom: 24 }}>
+      <div className="x-tabs" role="tablist" aria-label="Search categories">
         <button
-          onClick={() => setActiveTab('users')}
-          style={{
-            flex: 1,
-            padding: '12px 0',
-            background: 'none',
-            border: 'none',
-            borderBottom: activeTab === 'users' ? '2px solid var(--primary)' : '2px solid transparent',
-            color: activeTab === 'users' ? 'var(--primary)' : 'var(--text-secondary)',
-            fontWeight: activeTab === 'users' ? 600 : 400,
-            cursor: 'pointer',
-            transition: 'all 0.2s'
-          }}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'people'}
+          onClick={() => setActiveTab('people')}
+          className={cn('x-tab', activeTab === 'people' && 'x-tab-active')}
         >
-          Users ({users.length})
+          People ({users.length})
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'posts'}
           onClick={() => setActiveTab('posts')}
-          style={{
-            flex: 1,
-            padding: '12px 0',
-            background: 'none',
-            border: 'none',
-            borderBottom: activeTab === 'posts' ? '2px solid var(--primary)' : '2px solid transparent',
-            color: activeTab === 'posts' ? 'var(--primary)' : 'var(--text-secondary)',
-            fontWeight: activeTab === 'posts' ? 600 : 400,
-            cursor: 'pointer',
-            transition: 'all 0.2s'
-          }}
+          className={cn('x-tab', activeTab === 'posts' && 'x-tab-active')}
         >
           Posts ({posts.length})
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'communities'}
+          onClick={() => setActiveTab('communities')}
+          className={cn('x-tab', activeTab === 'communities' && 'x-tab-active')}
+        >
+          Communities ({groups.length})
+        </button>
       </div>
 
-      {/* Content */}
-      <div>
-        {activeTab === 'users' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {users.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>
-                No users found matching "{query}".
-              </div>
-            ) : (
-              users.map(user => (
-                <div key={user.id} style={{ 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  justifyContent: 'space-between',
-                  background: 'var(--bg-surface)',
-                  padding: 16,
-                  borderRadius: 'var(--radius-lg)',
-                  border: '1px solid var(--border)'
-                }}>
-                  <Link href={`/profile/${user.id}`} style={{ display: 'flex', gap: 12, alignItems: 'center', textDecoration: 'none', flex: 1 }}>
-                    <Avatar size="md" name={`${user.firstName} ${user.lastName}`} src={user.avatarUrl} />
-                    <div>
-                      <h3 style={{ margin: 0, fontSize: 16, color: 'var(--text-primary)' }}>{user.firstName} {user.lastName}</h3>
-                      <p style={{ margin: 0, fontSize: 14, color: 'var(--text-muted)' }}>
-                        @{user.firstName?.toLowerCase() || ''}{user.lastName?.toLowerCase() || ''}
-                      </p>
+      {activeTab === 'people' && (
+        <div>
+          {users.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>
+              No people found for &ldquo;{query}&rdquo;.
+            </div>
+          ) : (
+            users.map((user) => {
+              const fullName = `${user.firstName} ${user.lastName}`.trim();
+              const handle = `@${user.firstName.toLowerCase()}${user.lastName.toLowerCase()}`.replace(
+                /\s+/g,
+                '',
+              );
+              return (
+                <div key={user.id} className="user-card">
+                  <Link
+                    href={`/profile/${user.id}`}
+                    style={{
+                      display: 'flex',
+                      gap: 12,
+                      alignItems: 'center',
+                      textDecoration: 'none',
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Avatar size="md" name={fullName} src={user.avatarUrl} />
+                    <div className="user-card-info">
+                      <span className="user-card-name">{fullName}</span>
+                      <span className="user-card-bio">{handle}</span>
+                      {user.bio && (
+                        <span
+                          style={{
+                            fontSize: 14,
+                            color: 'var(--text-primary)',
+                            marginTop: 4,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {user.bio}
+                        </span>
+                      )}
                     </div>
                   </Link>
-                  <Link href={`/profile/${user.id}`} style={{ textDecoration: 'none' }}>
-                    <Button variant="secondary" size="sm">View Profile</Button>
+                  <Link href={`/profile/${user.id}`} className="btn btn-cta btn-sm">
+                    View
                   </Link>
                 </div>
-              ))
-            )}
-          </div>
-        )}
+              );
+            })
+          )}
+        </div>
+      )}
 
-        {activeTab === 'posts' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {posts.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>
-                No posts found matching "{query}".
-              </div>
-            ) : (
-              posts.map(post => (
-                <PostCard key={post.id} post={post} />
-              ))
-            )}
-          </div>
-        )}
-      </div>
+      {activeTab === 'posts' && (
+        <div>
+          {posts.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>
+              No posts found for &ldquo;{query}&rdquo;.
+            </div>
+          ) : (
+            posts.map((post) => <PostCard key={post.id} post={post} />)
+          )}
+        </div>
+      )}
 
-      <style jsx>{`
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
+      {activeTab === 'communities' && (
+        <div>
+          {groups.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>
+              No communities found for &ldquo;{query}&rdquo;.
+            </div>
+          ) : (
+            groups.map((group) => (
+              <Link
+                key={group.id}
+                href={`/groups/${group.id}`}
+                className="x-post"
+                style={{ textDecoration: 'none', alignItems: 'center' }}
+              >
+                <div
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 12,
+                    background: 'var(--brand-gradient)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    color: '#fff',
+                  }}
+                >
+                  <Users size={22} />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                    {group.title}
+                  </div>
+                  {group.description && (
+                    <div
+                      style={{
+                        fontSize: 14,
+                        color: 'var(--text-secondary)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {group.description}
+                    </div>
+                  )}
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
+                    {group.memberCount} members
+                  </div>
+                </div>
+              </Link>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }

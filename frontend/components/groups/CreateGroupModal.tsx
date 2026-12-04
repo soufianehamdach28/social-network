@@ -37,8 +37,9 @@ export function CreateGroupModal({ open, onClose }: CreateGroupModalProps) {
     <Modal open={open} onClose={onClose} title="Create New Group">
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <label style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-secondary)' }}>Group Title</label>
+          <label htmlFor="create-group-title" style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-secondary)' }}>Group Title</label>
           <input
+            id="create-group-title"
             type="text"
             placeholder="Name your community"
             value={title}
@@ -56,8 +57,9 @@ export function CreateGroupModal({ open, onClose }: CreateGroupModalProps) {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <label style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-secondary)' }}>Description</label>
+          <label htmlFor="create-group-description" style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-secondary)' }}>Description</label>
           <textarea
+            id="create-group-description"
             placeholder="What is this group about?"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
