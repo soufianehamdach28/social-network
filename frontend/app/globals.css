@@ -1,57 +1,150 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
 @import "./components.css";
 
-/* ── Design Tokens ─────────────────────────────────────────── */
-:root {
-  /* Surfaces */
-  --bg-base:        #0d0f14;
-  --bg-surface:     #141720;
-  --bg-elevated:    #1c2030;
-  --bg-overlay:     #242840;
+/* ── Sayplaza Editorial Monochrome + Crimson — Dark Theme ──── */
+:root,
+[data-theme="dark"] {
+  /* Surfaces (Neutral Zinc) */
+  --bg-base:          #0c0c0d;
+  --bg-background:    #0c0c0d;
+  --bg-surface:       #161618;
+  --bg-elevated:      #202024;
+  --bg-overlay:       #2a2a30;
+  --bg-input:         #161618;
+  --bg-hover:         rgba(250, 250, 250, 0.03);
+  --bg-hover-pill:    rgba(250, 250, 250, 0.08);
+  --bg-glass:         rgba(12, 12, 13, 0.8);
+  --bg-unread:        rgba(255, 59, 92, 0.06);
+  --backdrop-color:   rgba(0, 0, 0, 0.72);
 
-  /* Brand */
-  --accent:         #6366f1;
-  --accent-hover:   #4f52e0;
-  --accent-muted:   rgba(99, 102, 241, 0.15);
+  /* Brand Spark (Crimson) */
+  --accent:           #ff3b5c;
+  --primary:          #ff3b5c;
+  --accent-hover:     #f43f5e;
+  --accent-secondary: #ff3b5c;
+  --accent-muted:     rgba(255, 59, 92, 0.14);
+  --brand-gradient:   #242428;
+  --banner-gradient:  linear-gradient(135deg, #18181b 0%, #27272a 100%);
+
+  /* High-Contrast Monochrome CTA */
+  --cta-bg:           #fafafa;
+  --cta-hover:        #e4e4e7;
+  --cta-text:         #0c0c0d;
+
+  /* Chat Bubbles */
+  --bubble-own-bg:    #fafafa;
+  --bubble-own-text:  #0c0c0d;
+  --bubble-other-bg:  #242428;
+  --bubble-other-text:#fafafa;
 
   /* Text */
-  --text-primary:   #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted:     #475569;
-  --text-inverse:   #0d0f14;
+  --text-primary:     #fafafa;
+  --text-secondary:   #a1a1aa;
+  --text-muted:       #71717a;
+  --text-inverse:     #0c0c0d;
 
-  /* Borders */
-  --border:         #1e2438;
-  --border-strong:  #2d3452;
+  /* Hairline Borders */
+  --border:           #27272a;
+  --border-strong:    #3f3f46;
 
   /* Semantic */
-  --success:        #22c55e;
-  --success-muted:  rgba(34, 197, 94, 0.12);
-  --danger:         #ef4444;
-  --danger-muted:   rgba(239, 68, 68, 0.12);
-  --warning:        #f59e0b;
-  --warning-muted:  rgba(245, 158, 11, 0.12);
-  --info:           #38bdf8;
-  --info-muted:     rgba(56, 189, 248, 0.12);
+  --success:          #10b981;
+  --success-muted:    rgba(16, 185, 129, 0.14);
+  --danger:           #ff3b5c;
+  --danger-muted:     rgba(255, 59, 92, 0.14);
+  --warning:          #f59e0b;
+  --warning-muted:    rgba(245, 158, 11, 0.14);
+  --info:             #38bdf8;
+  --info-muted:       rgba(56, 189, 248, 0.14);
+
+  /* Skeleton */
+  --skeleton-from:    #18181b;
+  --skeleton-mid:     #27272a;
 
   /* Radius */
-  --radius-sm:  6px;
-  --radius-md:  10px;
-  --radius-lg:  16px;
-  --radius-xl:  24px;
+  --radius-sm:   8px;
+  --radius-md:   12px;
+  --radius-lg:   16px;
+  --radius-xl:   24px;
   --radius-full: 9999px;
 
   /* Shadows */
-  --shadow-sm:  0 1px 3px rgba(0,0,0,0.4);
-  --shadow-md:  0 4px 16px rgba(0,0,0,0.5);
-  --shadow-lg:  0 8px 32px rgba(0,0,0,0.6);
-  --shadow-glow: 0 0 20px rgba(99, 102, 241, 0.25);
+  --shadow-sm:   0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md:   0 6px 20px rgba(0, 0, 0, 0.5);
+  --shadow-lg:   0 12px 36px rgba(0, 0, 0, 0.7);
+  --shadow-glow: none;
 
   /* Transitions */
-  --transition-fast: 120ms ease;
-  --transition-base: 200ms ease;
-  --transition-slow: 350ms ease;
+  --transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-base: 200ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-slow: 320ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ── Sayplaza Editorial Monochrome + Crimson — Light Theme ─── */
+[data-theme="light"] {
+  /* Surfaces (Pure White & Crisp Zinc) */
+  --bg-base:          #ffffff;
+  --bg-background:    #ffffff;
+  --bg-surface:       #f6f6f7;
+  --bg-elevated:      #ececef;
+  --bg-overlay:       #e4e4e7;
+  --bg-input:         #f4f4f5;
+  --bg-hover:         rgba(17, 17, 19, 0.03);
+  --bg-hover-pill:    rgba(17, 17, 19, 0.06);
+  --bg-glass:         rgba(255, 255, 255, 0.84);
+  --bg-unread:        rgba(225, 29, 72, 0.05);
+  --backdrop-color:   rgba(17, 17, 19, 0.42);
+
+  /* Brand Spark (Crimson) */
+  --accent:           #e11d48;
+  --primary:          #e11d48;
+  --accent-hover:     #be123c;
+  --accent-secondary: #e11d48;
+  --accent-muted:     rgba(225, 29, 72, 0.1);
+  --brand-gradient:   #111113;
+  --banner-gradient:  linear-gradient(135deg, #f4f4f5 0%, #e4e4e7 100%);
+
+  /* High-Contrast Monochrome CTA */
+  --cta-bg:           #111113;
+  --cta-hover:        #27272a;
+  --cta-text:         #ffffff;
+
+  /* Chat Bubbles */
+  --bubble-own-bg:    #111113;
+  --bubble-own-text:  #ffffff;
+  --bubble-other-bg:  #f1f1f4;
+  --bubble-other-text:#111113;
+
+  /* Text */
+  --text-primary:     #111113;
+  --text-secondary:   #52525b;
+  --text-muted:       #71717a;
+  --text-inverse:     #ffffff;
+
+  /* Hairline Borders */
+  --border:           #e4e4e7;
+  --border-strong:    #d4d4d8;
+
+  /* Semantic */
+  --success:          #059669;
+  --success-muted:    rgba(5, 150, 105, 0.1);
+  --danger:           #e11d48;
+  --danger-muted:     rgba(225, 29, 72, 0.1);
+  --warning:          #d97706;
+  --warning-muted:    rgba(217, 119, 6, 0.1);
+  --info:             #0284c7;
+  --info-muted:       rgba(2, 132, 199, 0.1);
+
+  /* Skeleton */
+  --skeleton-from:    #f4f4f5;
+  --skeleton-mid:     #e4e4e7;
+
+  /* Shadows */
+  --shadow-sm:   0 1px 2px rgba(17, 17, 19, 0.05);
+  --shadow-md:   0 4px 16px rgba(17, 17, 19, 0.07);
+  --shadow-lg:   0 12px 32px rgba(17, 17, 19, 0.11);
+  --shadow-glow: none;
 }
 
 /* ── Global Reset & Base ───────────────────────────────────── */
@@ -72,17 +165,22 @@ body {
   min-height: 100%;
   background-color: var(--bg-base);
   color: var(--text-primary);
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-size: 15px;
-  line-height: 1.6;
+  line-height: 1.5;
+  transition: background-color var(--transition-base), color var(--transition-base);
 }
 
 /* ── Typography ────────────────────────────────────────────── */
-h1, h2, h3, h4, h5, h6 { font-weight: 700; line-height: 1.2; color: var(--text-primary); }
-h1 { font-size: 2.25rem; }
-h2 { font-size: 1.75rem; }
-h3 { font-size: 1.375rem; }
-h4 { font-size: 1.125rem; }
+h1, h2, h3, h4, h5, h6 {
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1.0625rem; }
 p  { color: var(--text-secondary); }
 a  { color: var(--accent); text-decoration: none; transition: color var(--transition-fast); }
 a:hover { color: var(--accent-hover); }
@@ -98,58 +196,46 @@ a:hover { color: var(--accent-hover); }
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-
 @keyframes slideUp {
-  from { opacity: 0; transform: translateY(12px); }
+  from { opacity: 0; transform: translateY(10px); }
   to   { opacity: 1; transform: translateY(0); }
 }
-
 @keyframes slideDown {
   from { opacity: 0; transform: translateY(-8px); }
   to   { opacity: 1; transform: translateY(0); }
 }
-
 @keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.95); }
+  from { opacity: 0; transform: scale(0.96); }
   to   { opacity: 1; transform: scale(1); }
 }
-
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
-
 @keyframes shimmer {
   0%   { background-position: -400px 0; }
   100% { background-position: 400px 0; }
 }
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: 0.5; }
-}
-
 @keyframes likePop {
   0%   { transform: scale(1); }
-  40%  { transform: scale(1.35); }
-  70%  { transform: scale(0.9); }
+  40%  { transform: scale(1.32); }
+  75%  { transform: scale(0.9); }
   100% { transform: scale(1); }
 }
 
-/* ── Animation Utilities ───────────────────────────────────── */
-.animate-fade-in   { animation: fadeIn  var(--transition-base) both; }
-.animate-slide-up  { animation: slideUp var(--transition-base) both; }
+.animate-fade-in    { animation: fadeIn var(--transition-base) both; }
+.animate-slide-up   { animation: slideUp var(--transition-base) both; }
 .animate-slide-down { animation: slideDown var(--transition-base) both; }
-.animate-scale-in  { animation: scaleIn var(--transition-base) both; }
-.animate-spin      { animation: spin 0.75s linear infinite; }
-.animate-like-pop  { animation: likePop 0.35s ease both; }
+.animate-scale-in   { animation: scaleIn var(--transition-base) both; }
+.animate-spin       { animation: spin 0.75s linear infinite; }
+.animate-like-pop   { animation: likePop 0.3s ease both; }
 
 /* ── Skeleton Shimmer ──────────────────────────────────────── */
 .skeleton {
   background: linear-gradient(
     90deg,
-    var(--bg-elevated) 25%,
-    var(--bg-overlay) 50%,
-    var(--bg-elevated) 75%
+    var(--skeleton-from) 25%,
+    var(--skeleton-mid) 50%,
+    var(--skeleton-from) 75%
   );
   background-size: 400px 100%;
   animation: shimmer 1.4s ease-in-out infinite;
@@ -160,16 +246,100 @@ a:hover { color: var(--accent-hover); }
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: var(--radius-sm);
 }
 
 /* ── Overlay Backdrop ──────────────────────────────────────── */
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--backdrop-color);
   backdrop-filter: blur(4px);
   z-index: 50;
-  animation: fadeIn var(--transition-base) both;
+  animation: fadeIn var(--transition-fast) both;
 }
 
+/* ── Global Splash Screen (All Devices / Slow Connections) ─── */
+@keyframes splashPulse {
+  0%, 100% { transform: scale(0.96); opacity: 0.45; }
+  50%      { transform: scale(1.12); opacity: 0.12; }
+}
+
+@keyframes splashBarSlide {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+
+.splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  height: 100dvh;
+  width: 100vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  opacity: 1;
+  transition: opacity 280ms ease, transform 280ms ease;
+}
+
+.splash-overlay-exit {
+  opacity: 0;
+  transform: scale(1.02);
+  pointer-events: none;
+}
+
+.splash-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+}
+
+.splash-logo-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.splash-ring {
+  position: absolute;
+  inset: -12px;
+  border-radius: 22px;
+  border: 2px solid var(--accent);
+  animation: splashPulse 1.8s ease-in-out infinite;
+}
+
+.splash-wordmark {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+  margin-top: 2px;
+}
+
+.splash-bar-track {
+  width: 148px;
+  height: 3px;
+  border-radius: var(--radius-full);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.splash-bar-fill {
+  width: 42%;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  animation: splashBarSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.splash-status {
+  font-size: 13px;
+  color: var(--text-secondary);
+  min-height: 20px;
+}

@@ -39,7 +39,7 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
     return () => { document.body.style.overflow = ''; };
   }, [open]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
     <>
