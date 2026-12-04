@@ -1,36 +1,31 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { FeedService } from './feed.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { JwtUser } from '../../common/interfaces/jwt-user.interface';
 
 @Controller('feed')
 export class FeedController {
   constructor(private readonly feedService: FeedService) {}
 
-  /**
-   * GET /feed — smart personalized feed
-   * Query params: ?limit=20&cursor=<post_id>
-   */
   @UseGuards(JwtAuthGuard)
   @Get()
   getFeed(
-    @CurrentUser() user: any,
+    @CurrentUser() user: JwtUser,
     @Query('limit') limit?: string,
-    @Query('cursor') cursor?: string,
+    @Query('cursor', new ParseUUIDPipe({ optional: true })) cursor?: string,
   ) {
-    return this.feedService.getFeed(user.id, limit ? parseInt(limit) : 20, cursor);
+    const parsedLimit = limit ? parseInt(limit, 10) : 20;
+    return this.feedService.getFeed(user.id, parsedLimit, cursor);
   }
 
-  /**
-   * GET /feed/discover — trending posts from non-followed users
-   * Query params: ?limit=20
-   */
   @UseGuards(JwtAuthGuard)
   @Get('discover')
   getDiscover(
-    @CurrentUser() user: any,
+    @CurrentUser() user: JwtUser,
     @Query('limit') limit?: string,
   ) {
-    return this.feedService.getDiscover(user.id, limit ? parseInt(limit) : 20);
+    const parsedLimit = limit ? parseInt(limit, 10) : 20;
+    return this.feedService.getDiscover(user.id, parsedLimit);
   }
 }

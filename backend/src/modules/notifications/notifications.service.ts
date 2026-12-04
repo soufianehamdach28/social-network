@@ -10,13 +10,6 @@ export class NotificationsService {
     @InjectQueue('notifications') private notificationsQueue: Queue,
   ) {}
 
-  /**
-   * Reusable helper — fires a notification to a user.
-   * 1. Saves to database
-   * 2. Pushes via WebSocket in real-time
-   *
-   * Types: 'follow', 'follow_request', 'like', 'comment', 'group_invite', 'event'
-   */
   async send(userId: string, type: string, referenceId?: string, actorId?: string) {
     const job = await this.notificationsQueue.add('send-notification', {
       userId,
@@ -27,19 +20,23 @@ export class NotificationsService {
     return { jobId: job.id, status: 'queued' };
   }
 
-  /**
-   * GET /notifications — list all notifications for the current user
-   */
   async getAll(userId: string) {
     return this.prisma.notifications.findMany({
       where: { user_id: userId },
       orderBy: { created_at: 'desc' },
+      take: 50,
+      include: {
+        actor: {
+          select: {
+            id: true,
+            first_last_name: true,
+            avatar_url: true,
+          },
+        },
+      },
     });
   }
 
-  /**
-   * GET /notifications/unread-count — get count of unread notifications
-   */
   async getUnreadCount(userId: string) {
     const count = await this.prisma.notifications.count({
       where: { user_id: userId, is_read: false },
@@ -47,16 +44,14 @@ export class NotificationsService {
     return { unread_count: count };
   }
 
-  /**
-   * PATCH /notifications/:id/read — mark a single notification as read
-   */
   async markAsRead(notificationId: string, userId: string) {
     const notification = await this.prisma.notifications.findUnique({
       where: { id: notificationId },
     });
 
-    if (!notification) throw new NotFoundException('Notification not found');
-    if (notification.user_id !== userId) throw new NotFoundException('Notification not found');
+    if (!notification || notification.user_id !== userId) {
+      throw new NotFoundException('Notification not found');
+    }
 
     await this.prisma.notifications.update({
       where: { id: notificationId },
@@ -66,9 +61,6 @@ export class NotificationsService {
     return { message: 'Notification marked as read' };
   }
 
-  /**
-   * PATCH /notifications/read-all — mark ALL notifications as read
-   */
   async markAllAsRead(userId: string) {
     const result = await this.prisma.notifications.updateMany({
       where: { user_id: userId, is_read: false },
@@ -78,16 +70,14 @@ export class NotificationsService {
     return { message: `${result.count} notifications marked as read` };
   }
 
-  /**
-   * DELETE /notifications/:id — delete a notification
-   */
   async remove(notificationId: string, userId: string) {
     const notification = await this.prisma.notifications.findUnique({
       where: { id: notificationId },
     });
 
-    if (!notification) throw new NotFoundException('Notification not found');
-    if (notification.user_id !== userId) throw new NotFoundException('Notification not found');
+    if (!notification || notification.user_id !== userId) {
+      throw new NotFoundException('Notification not found');
+    }
 
     await this.prisma.notifications.delete({ where: { id: notificationId } });
     return { message: 'Notification deleted' };

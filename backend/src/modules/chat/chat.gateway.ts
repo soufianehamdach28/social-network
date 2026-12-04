@@ -7,10 +7,13 @@ import {
   MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
+import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ChatService } from './chat.service';
 import { PrismaService } from '../../prisma.service';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @WebSocketGateway({
   cors: {
@@ -23,6 +26,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
+  private readonly logger = new Logger(ChatGateway.name);
+
   // Track online users: userId → Set of socket IDs
   private onlineUsers = new Map<string, Set<string>>();
 
@@ -32,42 +37,60 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private prisma: PrismaService,
   ) {}
 
+  private extractToken(client: Socket): string | null {
+    const raw =
+      (client.handshake.auth?.token as string | undefined) ||
+      (client.handshake.headers?.authorization as string | undefined);
+    if (!raw || typeof raw !== 'string') return null;
+    const token = raw.replace(/^Bearer\s+/i, '').trim();
+    return token || null;
+  }
+
   // ─── CONNECTION LIFECYCLE ─────────────────────────────
 
   async handleConnection(client: Socket) {
     try {
-      const token =
-        client.handshake.auth?.token ||
-        client.handshake.headers?.authorization?.replace('Bearer ', '');
-
+      const token = this.extractToken(client);
       if (!token) {
         client.disconnect();
         return;
       }
 
       const payload = this.jwtService.verify(token);
-      const userId = payload.sub;
+      const userId: string = payload.sub;
+
+      // Verify user is not deleted and session is active
+      const [user, activeSession] = await Promise.all([
+        this.prisma.users.findFirst({
+          where: { id: userId, deleted_at: null },
+          select: { id: true },
+        }),
+        this.prisma.sessions.findFirst({
+          where: { user_id: userId, token, expires_at: { gt: new Date() } },
+          select: { id: true },
+        }),
+      ]);
+
+      if (!user || !activeSession) {
+        client.disconnect();
+        return;
+      }
+
       client.data.userId = userId;
 
-      // Track online status
       if (!this.onlineUsers.has(userId)) {
         this.onlineUsers.set(userId, new Set());
       }
       this.onlineUsers.get(userId)!.add(client.id);
 
-      // Update user online status in DB
-      await this.prisma.users.update({
-        where: { id: userId },
+      await this.prisma.users.updateMany({
+        where: { id: userId, deleted_at: null },
         data: { is_online: true, last_seen: new Date() },
       });
 
-      // Join personal room
       client.join(`user:${userId}`);
-
-      // Broadcast online status to all connected clients
       this.server.emit('userOnline', { userId });
-
-      console.log(`[Chat] User ${userId} connected`);
+      this.logger.log(`User ${userId} connected`);
     } catch {
       client.disconnect();
     }
@@ -77,132 +100,163 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const userId = client.data.userId;
     if (!userId) return;
 
-    const sockets = this.onlineUsers.get(userId);
-    if (sockets) {
-      sockets.delete(client.id);
-      if (sockets.size === 0) {
-        this.onlineUsers.delete(userId);
+    try {
+      const sockets = this.onlineUsers.get(userId);
+      if (sockets) {
+        sockets.delete(client.id);
+        if (sockets.size === 0) {
+          this.onlineUsers.delete(userId);
 
-        // Update DB only when ALL tabs/devices disconnected
-        await this.prisma.users.update({
-          where: { id: userId },
-          data: { is_online: false, last_seen: new Date() },
-        });
+          await this.prisma.users.updateMany({
+            where: { id: userId, deleted_at: null },
+            data: { is_online: false, last_seen: new Date() },
+          });
 
-        this.server.emit('userOffline', { userId });
+          this.server.emit('userOffline', { userId });
+        }
       }
+      this.logger.log(`User ${userId} disconnected`);
+    } catch (error) {
+      this.logger.warn(`Error during disconnect cleanup for ${userId}: ${(error as Error).message}`);
     }
-
-    console.log(`[Chat] User ${userId} disconnected`);
   }
 
   // ─── CHAT EVENTS ─────────────────────────────────────
 
-  /**
-   * Client joins a conversation room to receive messages
-   * Client emits: socket.emit('joinConversation', { conversationId })
-   */
   @SubscribeMessage('joinConversation')
-  handleJoinConversation(
+  async handleJoinConversation(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string },
+    @MessageBody() data: { conversationId?: string },
   ) {
-    client.join(`conversation:${data.conversationId}`);
-    console.log(`[Chat] User ${client.data.userId} joined conversation ${data.conversationId}`);
-    return { event: 'joinedConversation', data: { conversationId: data.conversationId } };
+    const userId = client.data.userId;
+    const conversationId = data?.conversationId;
+    if (!userId || !conversationId || !UUID_REGEX.test(conversationId)) {
+      return { event: 'error', data: { message: 'Invalid conversationId' } };
+    }
+
+    try {
+      await this.chatService.assertParticipant(conversationId, userId);
+      client.join(`conversation:${conversationId}`);
+      return { event: 'joinedConversation', data: { conversationId } };
+    } catch (error) {
+      return { event: 'error', data: { message: (error as Error).message } };
+    }
   }
 
-  /**
-   * Client leaves a conversation room
-   * Client emits: socket.emit('leaveConversation', { conversationId })
-   */
   @SubscribeMessage('leaveConversation')
   handleLeaveConversation(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string },
+    @MessageBody() data: { conversationId?: string },
   ) {
-    client.leave(`conversation:${data.conversationId}`);
-    return { event: 'leftConversation', data: { conversationId: data.conversationId } };
+    const conversationId = data?.conversationId;
+    if (!conversationId || !UUID_REGEX.test(conversationId)) {
+      return { event: 'error', data: { message: 'Invalid conversationId' } };
+    }
+
+    client.leave(`conversation:${conversationId}`);
+    return { event: 'leftConversation', data: { conversationId } };
   }
 
-  /**
-   * Client sends a message
-   * Client emits: socket.emit('sendMessage', { conversationId, content })
-   */
   @SubscribeMessage('sendMessage')
   async handleSendMessage(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string; content: string },
+    @MessageBody() data: { conversationId?: string; content?: string },
   ) {
     const userId = client.data.userId;
+    const conversationId = data?.conversationId;
+    const content = data?.content;
 
-    // Save to database
-    const message = await this.chatService.saveMessage(
-      data.conversationId,
-      userId,
-      data.content,
-    );
+    if (!userId || !conversationId || !UUID_REGEX.test(conversationId) || typeof content !== 'string' || !content.trim()) {
+      return { event: 'error', data: { message: 'Invalid message payload' } };
+    }
 
-    // Broadcast to everyone in the conversation room (including sender)
-    this.server.to(`conversation:${data.conversationId}`).emit('newMessage', message);
-
-    return { event: 'messageSent', data: message };
+    try {
+      const message = await this.chatService.saveMessage(conversationId, userId, content);
+      this.emitNewMessage(conversationId, message);
+      return { event: 'messageSent', data: message };
+    } catch (error) {
+      return { event: 'error', data: { message: (error as Error).message } };
+    }
   }
 
-  /**
-   * Typing indicator start
-   * Client emits: socket.emit('typingStart', { conversationId })
-   */
   @SubscribeMessage('typingStart')
-  handleTypingStart(
+  async handleTypingStart(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string },
+    @MessageBody() data: { conversationId?: string },
   ) {
-    // Broadcast to others in the room (not sender)
-    client.to(`conversation:${data.conversationId}`).emit('userTyping', {
-      userId: client.data.userId,
-      conversationId: data.conversationId,
-    });
+    const userId = client.data.userId;
+    const conversationId = data?.conversationId;
+    if (!userId || !conversationId || !UUID_REGEX.test(conversationId)) return;
+
+    try {
+      await this.chatService.assertParticipant(conversationId, userId);
+      client.to(`conversation:${conversationId}`).emit('userTyping', {
+        userId,
+        conversationId,
+      });
+    } catch {
+      // Ignore unauthorized typing events
+    }
   }
 
-  /**
-   * Typing indicator stop
-   * Client emits: socket.emit('typingStop', { conversationId })
-   */
   @SubscribeMessage('typingStop')
-  handleTypingStop(
+  async handleTypingStop(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string },
+    @MessageBody() data: { conversationId?: string },
   ) {
-    client.to(`conversation:${data.conversationId}`).emit('userStoppedTyping', {
-      userId: client.data.userId,
-      conversationId: data.conversationId,
-    });
+    const userId = client.data.userId;
+    const conversationId = data?.conversationId;
+    if (!userId || !conversationId || !UUID_REGEX.test(conversationId)) return;
+
+    try {
+      await this.chatService.assertParticipant(conversationId, userId);
+      client.to(`conversation:${conversationId}`).emit('userStoppedTyping', {
+        userId,
+        conversationId,
+      });
+    } catch {
+      // Ignore unauthorized typing events
+    }
   }
 
-  /**
-   * Mark message as seen
-   * Client emits: socket.emit('messageSeen', { messageId, conversationId })
-   */
   @SubscribeMessage('messageSeen')
   async handleMessageSeen(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { messageId: string; conversationId: string },
+    @MessageBody() data: { messageId?: string; conversationId?: string },
   ) {
-    await this.chatService.updateMessageStatus(data.messageId, 'seen');
+    const userId = client.data.userId;
+    const messageId = data?.messageId;
+    const conversationId = data?.conversationId;
 
-    // Notify sender that their message was seen
-    client.to(`conversation:${data.conversationId}`).emit('messageRead', {
-      messageId: data.messageId,
-      readBy: client.data.userId,
-    });
+    if (
+      !userId ||
+      !messageId ||
+      !conversationId ||
+      !UUID_REGEX.test(messageId) ||
+      !UUID_REGEX.test(conversationId)
+    ) {
+      return { event: 'error', data: { message: 'Invalid messageSeen payload' } };
+    }
+
+    try {
+      await this.chatService.updateMessageStatus(messageId, conversationId, userId, 'seen');
+      client.to(`conversation:${conversationId}`).emit('messageRead', {
+        messageId,
+        readBy: userId,
+      });
+    } catch (error) {
+      return { event: 'error', data: { message: (error as Error).message } };
+    }
   }
 
   // ─── HELPERS ──────────────────────────────────────────
 
-  /**
-   * Get list of currently online user IDs
-   */
+  emitNewMessage(conversationId: string, message: unknown) {
+    if (this.server) {
+      this.server.to(`conversation:${conversationId}`).emit('newMessage', message);
+    }
+  }
+
   getOnlineUsers(): string[] {
     return Array.from(this.onlineUsers.keys());
   }

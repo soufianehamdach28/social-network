@@ -23,8 +23,8 @@ export class GroupsController {
 
   @UseGuards(JwtAuthGuard)
   @Get('groups')
-  findAll() {
-    return this.groupsService.findAll();
+  findAll(@CurrentUser() user: JwtUser) {
+    return this.groupsService.findAll(user.id);
   }
 
   @UseGuards(JwtAuthGuard)

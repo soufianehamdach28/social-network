@@ -12,34 +12,29 @@ export class FollowsService {
     @InjectQueue('feed-updates') private feedQueue: Queue,
   ) {}
 
-  /**
-   * POST /follows/:id — follow a user
-   * If public → direct follow. If private → creates a follow_request.
-   */
   async followUser(currentUserId: string, targetUserId: string) {
     if (currentUserId === targetUserId) {
       throw new ConflictException('You cannot follow yourself');
     }
 
-    const targetUser = await this.prisma.users.findUnique({
-      where: { id: targetUserId },
+    const targetUser = await this.prisma.users.findFirst({
+      where: { id: targetUserId, deleted_at: null },
       select: { id: true, is_private: true },
     });
 
     if (!targetUser) throw new NotFoundException('User not found');
 
-    // Check if blocked
-    const blocked = await this.prisma.blocked_users.findUnique({
+    // Check bidirectional block
+    const blocked = await this.prisma.blocked_users.findFirst({
       where: {
-        blocker_id_blocked_id: {
-          blocker_id: targetUserId,
-          blocked_id: currentUserId,
-        },
+        OR: [
+          { blocker_id: targetUserId, blocked_id: currentUserId },
+          { blocker_id: currentUserId, blocked_id: targetUserId },
+        ],
       },
     });
     if (blocked) throw new ForbiddenException('You cannot follow this user');
 
-    // Check if already following
     const existingFollow = await this.prisma.follows.findUnique({
       where: {
         follower_id_following_id: {
@@ -50,9 +45,7 @@ export class FollowsService {
     });
     if (existingFollow) throw new ConflictException('Already following this user');
 
-    // If private account → route to follow request
     if (targetUser.is_private) {
-      // Check for existing pending request
       const existingRequest = await this.prisma.follow_requests.findFirst({
         where: {
           follower_id: currentUserId,
@@ -60,9 +53,15 @@ export class FollowsService {
           status: 'pending',
         },
       });
-      if (existingRequest) throw new ConflictException('Follow request already pending');
+      if (existingRequest) {
+        return {
+          message: 'Follow request already pending',
+          status: 'pending',
+          request_id: existingRequest.id,
+        };
+      }
 
-      await this.prisma.follow_requests.create({
+      const created = await this.prisma.follow_requests.create({
         data: {
           follower_id: currentUserId,
           following_id: targetUserId,
@@ -70,13 +69,11 @@ export class FollowsService {
         },
       });
 
-      // 🔔 Notify target user of follow request
       await this.notifications.send(targetUserId, 'follow_request', currentUserId, currentUserId);
 
-      return { message: 'Follow request sent', status: 'pending' };
+      return { message: 'Follow request sent', status: 'pending', request_id: created.id };
     }
 
-    // Public account → direct follow
     await this.prisma.follows.create({
       data: {
         follower_id: currentUserId,
@@ -84,7 +81,6 @@ export class FollowsService {
       },
     });
 
-    // 🔔 Notify target user of new follower
     await this.notifications.send(targetUserId, 'follow', currentUserId, currentUserId);
 
     await this.feedQueue.add('feed-update', {
@@ -96,35 +92,41 @@ export class FollowsService {
   }
 
   /**
-   * DELETE /follows/:id — unfollow a user
+   * DELETE /follows/:id — unfollow a user OR cancel a pending outgoing follow request
    */
   async unfollowUser(currentUserId: string, targetUserId: string) {
-    try {
-      await this.prisma.follows.delete({
-        where: {
-          follower_id_following_id: {
-            follower_id: currentUserId,
-            following_id: targetUserId,
-          },
-        },
-      });
+    const deletedFollow = await this.prisma.follows.deleteMany({
+      where: {
+        follower_id: currentUserId,
+        following_id: targetUserId,
+      },
+    });
 
+    if (deletedFollow.count > 0) {
       await this.feedQueue.add('feed-update', {
         userId: currentUserId,
         action: 'unfollow',
       });
-    } catch {
-      throw new NotFoundException('You are not following this user');
+      return { message: 'User unfollowed', status: 'none' };
     }
 
-    return { message: 'User unfollowed' };
+    // Fallback: cancel pending follow request to this user if one exists
+    const cancelledRequest = await this.prisma.follow_requests.deleteMany({
+      where: {
+        follower_id: currentUserId,
+        following_id: targetUserId,
+        status: 'pending',
+      },
+    });
+
+    if (cancelledRequest.count > 0) {
+      return { message: 'Follow request cancelled', status: 'none' };
+    }
+
+    throw new NotFoundException('You are not following this user');
   }
 
-  /**
-   * GET /follows/status/:id — check follow status with a user
-   */
   async getFollowStatus(currentUserId: string, targetUserId: string) {
-    // Check if following
     const follow = await this.prisma.follows.findUnique({
       where: {
         follower_id_following_id: {
@@ -134,19 +136,19 @@ export class FollowsService {
       },
     });
 
-    if (follow) return { status: 'following' };
+    if (follow) return { status: 'following', request_id: null };
 
-    // Check for pending request
     const request = await this.prisma.follow_requests.findFirst({
       where: {
         follower_id: currentUserId,
         following_id: targetUserId,
         status: 'pending',
       },
+      select: { id: true },
     });
 
-    if (request) return { status: 'pending' };
+    if (request) return { status: 'pending', request_id: request.id };
 
-    return { status: 'none' };
+    return { status: 'none', request_id: null };
   }
 }

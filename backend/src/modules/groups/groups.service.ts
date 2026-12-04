@@ -11,47 +11,61 @@ export class GroupsService {
 
   // ─── GROUPS CRUD ──────────────────────────────────────
 
-  /**
-   * POST /groups — create a group (creator auto-joins as admin)
-   */
   async create(userId: string, dto: CreateGroupDto) {
-    const group = await this.prisma.groups.create({
-      data: {
-        title: dto.title,
-        description: dto.description || null,
-        creator_id: userId,
-      },
+    const group = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.groups.create({
+        data: {
+          title: dto.title.trim(),
+          description: dto.description?.trim() || null,
+          creator_id: userId,
+        },
+      });
+
+      await tx.group_members.create({
+        data: {
+          group_id: created.id,
+          user_id: userId,
+          role: 'admin',
+          status: 'joined',
+        },
+      });
+
+      return created;
     });
 
-    // Auto-add creator as admin member
-    await this.prisma.group_members.create({
-      data: {
-        group_id: group.id,
-        user_id: userId,
-        role: 'admin',
-        status: 'joined',
-      },
-    });
-
-    return group;
+    return {
+      ...group,
+      is_member: true,
+      my_role: 'admin',
+      _count: { group_members: 1, group_posts: 0, events: 0 },
+    };
   }
 
-  /**
-   * GET /groups — list all groups
-   */
-  async findAll() {
-    return this.prisma.groups.findMany({
-      orderBy: { created_at: 'desc' },
-      include: {
-        users: { select: { id: true, first_last_name: true, avatar_url: true } },
-        _count: { select: { group_members: true, group_posts: true, events: true } },
-      },
-    });
+  async findAll(currentUserId: string) {
+    const [groups, memberships] = await Promise.all([
+      this.prisma.groups.findMany({
+        orderBy: { created_at: 'desc' },
+        take: 50,
+        include: {
+          users: { select: { id: true, first_last_name: true, avatar_url: true } },
+          _count: { select: { group_members: true, group_posts: true, events: true } },
+        },
+      }),
+      this.prisma.group_members.findMany({
+        where: { user_id: currentUserId },
+        select: { group_id: true, role: true },
+      }),
+    ]);
+
+    const memberMap = new Map(memberships.map((m) => [m.group_id, m.role]));
+
+    return groups.map((g) => ({
+      ...g,
+      is_member: memberMap.has(g.id),
+      my_role: memberMap.get(g.id) ?? null,
+    }));
   }
 
-  /**
-   * GET /groups/:id — get group details
-   */
   async findOne(groupId: string, currentUserId: string) {
     const group = await this.prisma.groups.findUnique({
       where: { id: groupId },
@@ -63,7 +77,6 @@ export class GroupsService {
 
     if (!group) throw new NotFoundException('Group not found');
 
-    // Check if current user is a member
     const membership = await this.prisma.group_members.findUnique({
       where: { group_id_user_id: { group_id: groupId, user_id: currentUserId } },
     });
@@ -75,9 +88,6 @@ export class GroupsService {
     };
   }
 
-  /**
-   * PATCH /groups/:id — update group info (admin only)
-   */
   async update(groupId: string, userId: string, dto: UpdateGroupDto) {
     await this.assertAdmin(groupId, userId);
 
@@ -87,9 +97,6 @@ export class GroupsService {
     });
   }
 
-  /**
-   * DELETE /groups/:id — delete a group (admin only)
-   */
   async remove(groupId: string, userId: string) {
     await this.assertAdmin(groupId, userId);
 
@@ -99,9 +106,6 @@ export class GroupsService {
 
   // ─── MEMBERSHIP ───────────────────────────────────────
 
-  /**
-   * POST /groups/:id/join — join a group
-   */
   async join(groupId: string, userId: string) {
     const group = await this.prisma.groups.findUnique({ where: { id: groupId } });
     if (!group) throw new NotFoundException('Group not found');
@@ -123,32 +127,24 @@ export class GroupsService {
     return { message: 'Joined group successfully' };
   }
 
-  /**
-   * DELETE /groups/:id/leave — leave a group
-   */
   async leave(groupId: string, userId: string) {
     const group = await this.prisma.groups.findUnique({ where: { id: groupId } });
     if (!group) throw new NotFoundException('Group not found');
 
-    // Creator cannot leave their own group
     if (group.creator_id === userId) {
       throw new ForbiddenException('Group creator cannot leave. Delete the group instead.');
     }
 
-    try {
-      await this.prisma.group_members.delete({
-        where: { group_id_user_id: { group_id: groupId, user_id: userId } },
-      });
-    } catch {
+    const deleted = await this.prisma.group_members.deleteMany({
+      where: { group_id: groupId, user_id: userId },
+    });
+    if (deleted.count === 0) {
       throw new NotFoundException('You are not a member of this group');
     }
 
     return { message: 'Left group successfully' };
   }
 
-  /**
-   * GET /groups/:id/members — list members with roles
-   */
   async getMembers(groupId: string) {
     const group = await this.prisma.groups.findUnique({ where: { id: groupId } });
     if (!group) throw new NotFoundException('Group not found');
@@ -156,6 +152,7 @@ export class GroupsService {
     const members = await this.prisma.group_members.findMany({
       where: { group_id: groupId },
       orderBy: { joined_at: 'asc' },
+      take: 100,
       include: {
         users: {
           select: { id: true, first_last_name: true, avatar_url: true, is_online: true },
@@ -172,9 +169,6 @@ export class GroupsService {
 
   // ─── GROUP POSTS ──────────────────────────────────────
 
-  /**
-   * GET /groups/:id/posts — list group posts
-   */
   async getGroupPosts(groupId: string) {
     const group = await this.prisma.groups.findUnique({ where: { id: groupId } });
     if (!group) throw new NotFoundException('Group not found');
@@ -182,6 +176,7 @@ export class GroupsService {
     return this.prisma.group_posts.findMany({
       where: { group_id: groupId },
       orderBy: { created_at: 'desc' },
+      take: 50,
       include: {
         users: {
           select: { id: true, first_last_name: true, avatar_url: true },
@@ -190,9 +185,6 @@ export class GroupsService {
     });
   }
 
-  /**
-   * POST /groups/:id/posts — create a group post (members only)
-   */
   async createGroupPost(groupId: string, userId: string, dto: CreateGroupPostDto) {
     await this.assertMember(groupId, userId);
 
@@ -200,7 +192,7 @@ export class GroupsService {
       data: {
         group_id: groupId,
         user_id: userId,
-        content: dto.content,
+        content: dto.content.trim(),
         image_url: dto.image_url || null,
       },
       include: {
@@ -211,14 +203,10 @@ export class GroupsService {
     });
   }
 
-  /**
-   * DELETE /group-posts/:id — delete a group post (author or admin)
-   */
   async deleteGroupPost(postId: string, userId: string) {
     const post = await this.prisma.group_posts.findUnique({ where: { id: postId } });
     if (!post) throw new NotFoundException('Group post not found');
 
-    // Allow deletion by author or group admin
     const isAuthor = post.user_id === userId;
     let isAdmin = false;
     if (post.group_id) {
@@ -238,9 +226,6 @@ export class GroupsService {
 
   // ─── EVENTS ───────────────────────────────────────────
 
-  /**
-   * POST /groups/:id/events — create an event (members only)
-   */
   async createEvent(groupId: string, userId: string, dto: CreateEventDto) {
     await this.assertMember(groupId, userId);
 
@@ -248,8 +233,8 @@ export class GroupsService {
       data: {
         group_id: groupId,
         creator_id: userId,
-        title: dto.title,
-        description: dto.description || null,
+        title: dto.title.trim(),
+        description: dto.description?.trim() || null,
         event_date: new Date(dto.event_date),
       },
       include: {
@@ -258,9 +243,6 @@ export class GroupsService {
     });
   }
 
-  /**
-   * GET /groups/:id/events — list group events
-   */
   async getEvents(groupId: string) {
     const group = await this.prisma.groups.findUnique({ where: { id: groupId } });
     if (!group) throw new NotFoundException('Group not found');
@@ -268,6 +250,7 @@ export class GroupsService {
     return this.prisma.events.findMany({
       where: { group_id: groupId },
       orderBy: { event_date: 'asc' },
+      take: 50,
       include: {
         users: { select: { id: true, first_last_name: true, avatar_url: true } },
         _count: { select: { event_responses: true } },
@@ -275,12 +258,13 @@ export class GroupsService {
     });
   }
 
-  /**
-   * POST /events/:id/respond — RSVP to an event
-   */
   async respondToEvent(eventId: string, userId: string, response: string) {
     const event = await this.prisma.events.findUnique({ where: { id: eventId } });
     if (!event) throw new NotFoundException('Event not found');
+
+    if (event.group_id) {
+      await this.assertMember(event.group_id, userId);
+    }
 
     await this.prisma.event_responses.upsert({
       where: {
@@ -297,9 +281,6 @@ export class GroupsService {
     return { message: `RSVP updated to: ${response}` };
   }
 
-  /**
-   * GET /events/:id — get event details with responses
-   */
   async getEvent(eventId: string) {
     const event = await this.prisma.events.findUnique({
       where: { id: eventId },

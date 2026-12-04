@@ -5,13 +5,6 @@ import { PrismaService } from '../../prisma.service';
 export class SearchService {
   constructor(private prisma: PrismaService) {}
 
-  /**
-   * GET /search?q=query&type=all|users|posts|groups|events
-   *
-   * All sub-queries run in parallel via Promise.all.
-   * Before: total latency = sum(query latencies)  ≈ 4 × 50 ms = 200 ms
-   * After:  total latency = max(query latencies)  ≈         50 ms
-   */
   async search(query: string, type: string = 'all', currentUserId: string) {
     if (!query || query.trim() === '') {
       return { users: [], posts: [], groups: [], events: [] };
@@ -19,7 +12,6 @@ export class SearchService {
 
     const q = query.trim();
 
-    // Resolve blocked user IDs first — required by every sub-query filter.
     const blocked = await this.prisma.blocked_users.findMany({
       where: {
         OR: [{ blocker_id: currentUserId }, { blocked_id: currentUserId }],
@@ -34,18 +26,22 @@ export class SearchService {
       ),
     );
 
-    // Build only the queries that are actually needed for the requested type.
     const usersQuery =
       type === 'all' || type === 'users'
         ? this.prisma.users.findMany({
             where: {
-              OR: [
-                { first_last_name: { contains: q, mode: 'insensitive' } },
-                { email: { contains: q, mode: 'insensitive' } },
-              ],
+              first_last_name: { contains: q, mode: 'insensitive' },
+              deleted_at: null,
+              is_shadow_banned: false,
               id: { notIn: blockedIdsArray },
             },
-            select: { id: true, first_last_name: true, avatar_url: true },
+            select: {
+              id: true,
+              first_last_name: true,
+              avatar_url: true,
+              bio: true,
+              is_private: true,
+            },
             take: 20,
           })
         : Promise.resolve(undefined);
@@ -57,12 +53,20 @@ export class SearchService {
               content: { contains: q, mode: 'insensitive' },
               privacy: 'public',
               user_id: { notIn: blockedIdsArray },
+              users: {
+                is_private: false,
+                is_shadow_banned: false,
+                deleted_at: null,
+              },
             },
             orderBy: { created_at: 'desc' },
             take: 20,
             include: {
               users: {
                 select: { id: true, first_last_name: true, avatar_url: true },
+              },
+              _count: {
+                select: { comments: true, likes: true },
               },
             },
           })
@@ -99,26 +103,36 @@ export class SearchService {
           })
         : Promise.resolve(undefined);
 
-    // Fire all queries concurrently.
-    const [users, posts, groups, events] = await Promise.all([
+    const [users, rawPosts, groups, events] = await Promise.all([
       usersQuery,
       postsQuery,
       groupsQuery,
       eventsQuery,
     ]);
 
-    // Only include keys for the requested type so the response shape is consistent.
+    let posts: any[] | undefined = rawPosts;
+    if (rawPosts && rawPosts.length > 0) {
+      const liked = await this.prisma.likes.findMany({
+        where: {
+          user_id: currentUserId,
+          post_id: { in: rawPosts.map((p) => p.id) },
+        },
+        select: { post_id: true },
+      });
+      const likedSet = new Set(liked.map((l) => l.post_id));
+      posts = rawPosts.map((p) => ({ ...p, is_liked: likedSet.has(p.id) }));
+    }
+
     const results: Record<string, unknown> = {};
     if (users !== undefined) results.users = users;
     if (posts !== undefined) results.posts = posts;
     if (groups !== undefined) results.groups = groups;
     if (events !== undefined) results.events = events;
 
-    // For type=all, always return all four keys (empty arrays for safety).
     if (type === 'all') {
       return {
-        users:  results.users  ?? [],
-        posts:  results.posts  ?? [],
+        users: results.users ?? [],
+        posts: results.posts ?? [],
         groups: results.groups ?? [],
         events: results.events ?? [],
       };

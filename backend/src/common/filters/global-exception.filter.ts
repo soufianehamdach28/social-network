@@ -1,12 +1,19 @@
-import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import {
+  ExceptionFilter,
+  Catch,
+  ArgumentsHost,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
 
-/** Prisma error codes we handle explicitly. */
-const PRISMA_UNIQUE_VIOLATION = 'P2002';     // Unique constraint failed
-const PRISMA_NOT_FOUND        = 'P2025';     // Record not found
-const PRISMA_INVALID_VALUE    = 'P2023';     // Malformed UUID / invalid value
-const PRISMA_FK_VIOLATION     = 'P2003';     // Foreign key constraint failed
-const PRISMA_CONNECTION_ERROR = 'P1001';     // Cannot reach database server
+const PRISMA_UNIQUE_VIOLATION = 'P2002';
+const PRISMA_NOT_FOUND = 'P2025';
+const PRISMA_INVALID_VALUE = 'P2023';
+const PRISMA_FK_VIOLATION = 'P2003';
+const PRISMA_CONNECTION_ERROR = 'P1001';
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -18,20 +25,18 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
-    let message = 'Internal server error';
+    let message: string | string[] = 'Internal server error';
     let errorDetails: string | null = null;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const exceptionResponse: any = exception.getResponse();
-      message = exceptionResponse.message || exception.message;
-      if (typeof exceptionResponse === 'object' && exceptionResponse.error) {
+      message = exceptionResponse?.message || exception.message;
+      if (typeof exceptionResponse === 'object' && exceptionResponse?.error) {
         errorDetails = exceptionResponse.error;
       }
-    } else if (isPrismaError(exception)) {
-      // Map each Prisma error code to the semantically correct HTTP status.
-      const code: string = (exception as any).code;
-      switch (code) {
+    } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
+      switch (exception.code) {
         case PRISMA_UNIQUE_VIOLATION:
           status = HttpStatus.CONFLICT;
           message = 'A record with this value already exists.';
@@ -51,35 +56,32 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         case PRISMA_CONNECTION_ERROR:
           status = HttpStatus.SERVICE_UNAVAILABLE;
           message = 'Database is temporarily unavailable. Please try again later.';
-          this.logger.error('Database connection error', (exception as Error).message);
+          this.logger.error('Database connection error', exception.message);
           break;
         default:
           status = HttpStatus.INTERNAL_SERVER_ERROR;
           message = 'An unexpected database error occurred.';
-          this.logger.error(`Unhandled Prisma error [${code}]`, (exception as Error).message);
+          this.logger.error(`Unhandled Prisma error [${exception.code}]`, exception.message);
       }
+    } else if (exception instanceof Prisma.PrismaClientInitializationError) {
+      status = HttpStatus.SERVICE_UNAVAILABLE;
+      message = 'Database is temporarily unavailable. Please try again later.';
+      this.logger.error('Prisma initialization error', exception.message);
     } else if (exception instanceof Error) {
-      message = exception.message;
+      // Never leak raw internal Error messages/stack internals to clients
       this.logger.error('Unhandled exception', exception.stack);
+      message = 'Internal server error';
     }
+
+    const primaryMessage = Array.isArray(message) ? message[0] : message;
 
     response.status(status).json({
       statusCode: status,
       timestamp: new Date().toISOString(),
       path: request.url,
-      message: Array.isArray(message) ? message[0] : message,
+      message: primaryMessage,
+      ...(Array.isArray(message) && message.length > 1 ? { errors: message } : {}),
       error: errorDetails,
     });
   }
 }
-
-/** Type guard: detects Prisma client errors by duck-typing on the `code` property. */
-function isPrismaError(exception: unknown): boolean {
-  return (
-    exception instanceof Error &&
-    (exception.constructor.name === 'PrismaClientKnownRequestError' ||
-     exception.constructor.name === 'PrismaClientInitializationError' ||
-     'code' in exception)
-  );
-}
-

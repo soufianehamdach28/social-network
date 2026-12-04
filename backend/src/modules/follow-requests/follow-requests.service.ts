@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  ConflictException,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -12,9 +17,6 @@ export class FollowRequestsService {
     @InjectQueue('feed-updates') private feedQueue: Queue,
   ) {}
 
-  /**
-   * GET /follow-requests/incoming — list pending incoming follow requests
-   */
   async getIncoming(currentUserId: string) {
     const requests = await this.prisma.follow_requests.findMany({
       where: {
@@ -22,6 +24,7 @@ export class FollowRequestsService {
         status: 'pending',
       },
       orderBy: { created_at: 'desc' },
+      take: 50,
       include: {
         users_follow_requests_follower_idTousers: {
           select: {
@@ -41,9 +44,6 @@ export class FollowRequestsService {
     }));
   }
 
-  /**
-   * GET /follow-requests/outgoing — list pending outgoing follow requests
-   */
   async getOutgoing(currentUserId: string) {
     const requests = await this.prisma.follow_requests.findMany({
       where: {
@@ -51,6 +51,7 @@ export class FollowRequestsService {
         status: 'pending',
       },
       orderBy: { created_at: 'desc' },
+      take: 50,
       include: {
         users_follow_requests_following_idTousers: {
           select: {
@@ -70,9 +71,6 @@ export class FollowRequestsService {
     }));
   }
 
-  /**
-   * PATCH /follow-requests/:id/accept — accept a follow request
-   */
   async accept(requestId: string, currentUserId: string) {
     const request = await this.prisma.follow_requests.findUnique({
       where: { id: requestId },
@@ -82,23 +80,49 @@ export class FollowRequestsService {
     if (request.following_id !== currentUserId) {
       throw new ForbiddenException('You can only accept requests sent to you');
     }
+    if (request.status !== 'pending') {
+      throw new ConflictException(`Follow request is already ${request.status}`);
+    }
 
-    // Create the actual follow relationship
-    await this.prisma.follows.create({
-      data: {
-        follower_id: request.follower_id!,
-        following_id: request.following_id!,
+    const blocked = await this.prisma.blocked_users.findFirst({
+      where: {
+        OR: [
+          { blocker_id: currentUserId, blocked_id: request.follower_id! },
+          { blocker_id: request.follower_id!, blocked_id: currentUserId },
+        ],
       },
     });
+    if (blocked) {
+      throw new ForbiddenException('Cannot accept follow request from a blocked user');
+    }
 
-    // Update request status
-    await this.prisma.follow_requests.update({
-      where: { id: requestId },
-      data: { status: 'accepted' },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.follows.upsert({
+        where: {
+          follower_id_following_id: {
+            follower_id: request.follower_id!,
+            following_id: request.following_id!,
+          },
+        },
+        create: {
+          follower_id: request.follower_id!,
+          following_id: request.following_id!,
+        },
+        update: {},
+      });
+
+      await tx.follow_requests.update({
+        where: { id: requestId },
+        data: { status: 'accepted' },
+      });
     });
 
-    // 🔔 Notify the requester that their request was accepted
-    await this.notifications.send(request.follower_id!, 'follow_accepted', currentUserId, currentUserId);
+    await this.notifications.send(
+      request.follower_id!,
+      'follow_accepted',
+      currentUserId,
+      currentUserId,
+    );
 
     await this.feedQueue.add('feed-update', {
       userId: request.follower_id!,
@@ -108,9 +132,6 @@ export class FollowRequestsService {
     return { message: 'Follow request accepted' };
   }
 
-  /**
-   * PATCH /follow-requests/:id/decline — decline a follow request
-   */
   async decline(requestId: string, currentUserId: string) {
     const request = await this.prisma.follow_requests.findUnique({
       where: { id: requestId },
@@ -120,18 +141,18 @@ export class FollowRequestsService {
     if (request.following_id !== currentUserId) {
       throw new ForbiddenException('You can only decline requests sent to you');
     }
+    if (request.status !== 'pending') {
+      throw new ConflictException(`Follow request is already ${request.status}`);
+    }
 
     await this.prisma.follow_requests.update({
       where: { id: requestId },
-      data: { status: 'declined' },
+      data: { status: 'rejected' },
     });
 
     return { message: 'Follow request declined' };
   }
 
-  /**
-   * DELETE /follow-requests/:id — cancel an outgoing follow request
-   */
   async cancel(requestId: string, currentUserId: string) {
     const request = await this.prisma.follow_requests.findUnique({
       where: { id: requestId },
@@ -140,6 +161,9 @@ export class FollowRequestsService {
     if (!request) throw new NotFoundException('Follow request not found');
     if (request.follower_id !== currentUserId) {
       throw new ForbiddenException('You can only cancel your own requests');
+    }
+    if (request.status !== 'pending') {
+      throw new ConflictException(`Cannot cancel a ${request.status} follow request`);
     }
 
     await this.prisma.follow_requests.delete({

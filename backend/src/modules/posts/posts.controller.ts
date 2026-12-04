@@ -27,8 +27,8 @@ export class PostsController {
    */
   @UseGuards(JwtAuthGuard)
   @Get()
-  findAll() {
-    return this.postsService.findAll();
+  findAll(@CurrentUser() user: JwtUser) {
+    return this.postsService.findAll(user.id);
   }
 
   // ─── SAVED POSTS ──────────────────────────────────────
@@ -51,7 +51,10 @@ export class PostsController {
    */
   @UseGuards(JwtAuthGuard)
   @Delete('comments/:commentId')
-  removeComment(@Param('commentId') commentId: string, @CurrentUser() user: JwtUser) {
+  removeComment(
+    @Param('commentId', ParseUUIDPipe) commentId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
     return this.postsService.removeComment(commentId, user.id);
   }
 
@@ -111,8 +114,8 @@ export class PostsController {
    */
   @UseGuards(JwtAuthGuard)
   @Get(':id/comments')
-  getComments(@Param('id', ParseUUIDPipe) id: string) {
-    return this.postsService.getComments(id);
+  getComments(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
+    return this.postsService.getComments(id, user.id);
   }
 
   /**
