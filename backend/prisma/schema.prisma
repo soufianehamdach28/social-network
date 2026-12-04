@@ -271,7 +271,7 @@ model groups {
   events        events[]
   group_members group_members[]
   group_posts   group_posts[]
-  users         users?          @relation(fields: [creator_id], references: [id], onUpdate: NoAction)
+  users         users?          @relation(fields: [creator_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
 }
 
 model group_members {
