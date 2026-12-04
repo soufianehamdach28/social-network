@@ -14,7 +14,7 @@ export class AuthController {
   /**
    * POST /auth/register — max 3 attempts per 60 s per IP
    */
-  @Throttle({ default: { limit: 3, ttl: 60000 } })
+  @Throttle({ long: { limit: 3, ttl: 60000 } })
   @Post('register')
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
@@ -23,7 +23,7 @@ export class AuthController {
   /**
    * POST /auth/login — max 5 attempts per 60 s per IP
    */
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Throttle({ long: { limit: 5, ttl: 60000 } })
   @Post('login')
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
@@ -32,8 +32,8 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Post('logout')
   logout(@CurrentUser() user: JwtUser, @Req() req: any) {
-    const token = req.headers.authorization?.replace('Bearer ', '');
+    const authHeader: string = req.headers?.authorization || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
     return this.authService.logout(user.id, token);
   }
 }
-

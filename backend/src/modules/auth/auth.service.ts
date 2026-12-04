@@ -13,78 +13,29 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto) {
-    // Check if email already exists
+    const email = dto.email.trim().toLowerCase();
+
     const existingUser = await this.prisma.users.findUnique({
-      where: { email: dto.email },
+      where: { email },
     });
 
     if (existingUser) {
       throw new ConflictException('Email already registered');
     }
 
-    // Hash password
     const salt = await bcrypt.genSalt(10);
     const password_hash = await bcrypt.hash(dto.password, salt);
 
-    // Create user
     const user = await this.prisma.users.create({
       data: {
-        email: dto.email,
+        email,
         password_hash,
-        first_last_name: dto.first_last_name,
+        first_last_name: dto.first_last_name.trim(),
       },
     });
 
-    // Generate JWT token
     const token = this.generateToken(user.id, user.email);
 
-    // Store session
-    await this.prisma.sessions.create({
-      data: {
-        user_id: user.id,
-        token,
-        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
-      },
-    });
-
-    return {
-      user: {
-        id: user.id,
-        email: user.email,
-        first_last_name: user.first_last_name,
-        avatar_url: user.avatar_url,
-        is_private: user.is_private,
-      },
-      access_token: token,
-    };
-  }
-
-  async login(dto: LoginDto) {
-    // Find user by email
-    const user = await this.prisma.users.findUnique({
-      where: { email: dto.email },
-    });
-
-    if (!user) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    // Verify password
-    const isPasswordValid = await bcrypt.compare(dto.password, user.password_hash);
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    // Update online status
-    await this.prisma.users.update({
-      where: { id: user.id },
-      data: { is_online: true, last_seen: new Date() },
-    });
-
-    // Generate JWT token
-    const token = this.generateToken(user.id, user.email);
-
-    // Store session
     await this.prisma.sessions.create({
       data: {
         user_id: user.id,
@@ -98,6 +49,51 @@ export class AuthService {
         id: user.id,
         email: user.email,
         first_last_name: user.first_last_name,
+        bio: user.bio,
+        avatar_url: user.avatar_url,
+        is_private: user.is_private,
+      },
+      access_token: token,
+    };
+  }
+
+  async login(dto: LoginDto) {
+    const email = dto.email.trim().toLowerCase();
+
+    const user = await this.prisma.users.findUnique({
+      where: { email },
+    });
+
+    if (!user || user.deleted_at) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const isPasswordValid = await bcrypt.compare(dto.password, user.password_hash);
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    await this.prisma.users.update({
+      where: { id: user.id },
+      data: { is_online: true, last_seen: new Date() },
+    });
+
+    const token = this.generateToken(user.id, user.email);
+
+    await this.prisma.sessions.create({
+      data: {
+        user_id: user.id,
+        token,
+        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        first_last_name: user.first_last_name,
+        bio: user.bio,
         avatar_url: user.avatar_url,
         is_private: user.is_private,
       },
@@ -106,14 +102,12 @@ export class AuthService {
   }
 
   async logout(userId: string, token: string) {
-    // Delete session
     await this.prisma.sessions.deleteMany({
       where: { user_id: userId, token },
     });
 
-    // Update online status
-    await this.prisma.users.update({
-      where: { id: userId },
+    await this.prisma.users.updateMany({
+      where: { id: userId, deleted_at: null },
       data: { is_online: false, last_seen: new Date() },
     });
 
@@ -121,12 +115,13 @@ export class AuthService {
   }
 
   async validateUser(userId: string) {
-    const user = await this.prisma.users.findUnique({
-      where: { id: userId },
+    const user = await this.prisma.users.findFirst({
+      where: { id: userId, deleted_at: null },
       select: {
         id: true,
         email: true,
         first_last_name: true,
+        bio: true,
         avatar_url: true,
         is_private: true,
         is_online: true,

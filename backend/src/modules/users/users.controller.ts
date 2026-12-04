@@ -14,8 +14,8 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Get()
-  findAll() {
-    return this.usersService.findAll();
+  findAll(@CurrentUser() user: JwtUser) {
+    return this.usersService.findAll(user.id);
   }
 
   /**

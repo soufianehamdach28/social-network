@@ -4,12 +4,14 @@ import {
   OnGatewayConnection,
   OnGatewayDisconnect,
 } from '@nestjs/websockets';
+import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
+import { PrismaService } from '../../prisma.service';
 
 @WebSocketGateway({
   cors: {
-    origin: 'http://localhost:3000',
+    origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
     credentials: true,
   },
   namespace: '/notifications',
@@ -18,30 +20,52 @@ export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisco
   @WebSocketServer()
   server: Server;
 
+  private readonly logger = new Logger(NotificationsGateway.name);
+
   // Map userId → Set of socket IDs (supports multiple tabs/devices)
   private userSockets = new Map<string, Set<string>>();
 
-  constructor(private jwtService: JwtService) {}
+  constructor(
+    private jwtService: JwtService,
+    private prisma: PrismaService,
+  ) {}
 
-  /**
-   * On connection: authenticate via JWT token sent as query param or auth header
-   * Client connects with: io('/notifications', { auth: { token: 'JWT_TOKEN' } })
-   */
+  private extractToken(client: Socket): string | null {
+    const raw =
+      (client.handshake.auth?.token as string | undefined) ||
+      (client.handshake.headers?.authorization as string | undefined);
+    if (!raw || typeof raw !== 'string') return null;
+    const token = raw.replace(/^Bearer\s+/i, '').trim();
+    return token || null;
+  }
+
   async handleConnection(client: Socket) {
     try {
-      const token =
-        client.handshake.auth?.token ||
-        client.handshake.headers?.authorization?.replace('Bearer ', '');
-
+      const token = this.extractToken(client);
       if (!token) {
         client.disconnect();
         return;
       }
 
       const payload = this.jwtService.verify(token);
-      const userId = payload.sub;
+      const userId: string = payload.sub;
 
-      // Store socket mapping
+      const [user, activeSession] = await Promise.all([
+        this.prisma.users.findFirst({
+          where: { id: userId, deleted_at: null },
+          select: { id: true },
+        }),
+        this.prisma.sessions.findFirst({
+          where: { user_id: userId, token, expires_at: { gt: new Date() } },
+          select: { id: true },
+        }),
+      ]);
+
+      if (!user || !activeSession) {
+        client.disconnect();
+        return;
+      }
+
       client.data.userId = userId;
 
       if (!this.userSockets.has(userId)) {
@@ -49,12 +73,10 @@ export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisco
       }
       this.userSockets.get(userId)!.add(client.id);
 
-      // Join a personal room for targeted emits
       client.join(`user:${userId}`);
-
-      console.log(`[WS] User ${userId} connected (socket: ${client.id})`);
-    } catch (error) {
-      console.log(`[WS] Authentication failed, disconnecting socket ${client.id}`);
+      this.logger.log(`User ${userId} connected (socket: ${client.id})`);
+    } catch {
+      this.logger.debug(`Authentication failed, disconnecting socket ${client.id}`);
       client.disconnect();
     }
   }
@@ -69,21 +91,16 @@ export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisco
           this.userSockets.delete(userId);
         }
       }
-      console.log(`[WS] User ${userId} disconnected (socket: ${client.id})`);
+      this.logger.log(`User ${userId} disconnected (socket: ${client.id})`);
     }
   }
 
-  /**
-   * Push a notification to a specific user in real-time.
-   * Called by NotificationsService.send()
-   */
   sendToUser(userId: string, notification: any) {
-    this.server.to(`user:${userId}`).emit('notification', notification);
+    if (this.server) {
+      this.server.to(`user:${userId}`).emit('notification', notification);
+    }
   }
 
-  /**
-   * Check if a user is currently connected
-   */
   isUserOnline(userId: string): boolean {
     return this.userSockets.has(userId) && this.userSockets.get(userId)!.size > 0;
   }
