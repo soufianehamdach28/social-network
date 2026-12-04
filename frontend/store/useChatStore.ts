@@ -17,6 +17,7 @@ export interface ChatMessage {
 
 export interface Chat {
   id: string;
+  isGroup: boolean;
   participant: ChatParticipant;
   lastMessage: string;
   unreadCount: number;
@@ -33,31 +34,39 @@ interface ChatState {
   createConversation: (participantId: string) => Promise<string>;
   addMessage: (message: ChatMessage) => void;
   markAsRead: (chatId: string) => Promise<void>;
+  reset: () => void;
 }
 
-const mapApiChat = (conv: any, currentUserId: string): Chat => {
-  // Find the participant that isn't the current user
-  const otherParticipant = conv.participants?.find((p: any) => p.id !== currentUserId) || conv.participants?.[0];
-  
+const mapApiChat = (conv: Record<string, any>, currentUserId: string): Chat => {
+  const isGroup = Boolean(conv.is_group);
+  const otherParticipant =
+    conv.participants?.find((p: Record<string, any>) => p.id !== currentUserId) ||
+    conv.participants?.[0];
+
+  const displayName = isGroup
+    ? conv.title || 'Group Chat'
+    : otherParticipant?.first_last_name || 'Anonymous User';
+
   return {
     id: conv.id,
+    isGroup,
     participant: {
-      id: otherParticipant?.id || 'unknown',
-      name: otherParticipant?.first_last_name || 'Anonymous User',
-      avatarUrl: otherParticipant?.avatar_url,
+      id: isGroup ? conv.id : otherParticipant?.id || 'unknown',
+      name: displayName,
+      avatarUrl: isGroup ? undefined : otherParticipant?.avatar_url || undefined,
     },
     lastMessage: conv.last_message?.content || 'No messages yet',
     unreadCount: 0,
-    updatedAt: conv.updated_at || conv.created_at,
+    updatedAt: conv.updated_at || conv.created_at || new Date().toISOString(),
   };
 };
 
-const mapApiMessage = (m: any): ChatMessage => ({
+const mapApiMessage = (m: Record<string, any>): ChatMessage => ({
   id: m.id,
   chatId: m.conversation_id,
   senderId: m.sender_id,
   content: m.content,
-  createdAt: m.created_at,
+  createdAt: m.created_at || new Date().toISOString(),
 });
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -68,17 +77,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
   fetchChats: async () => {
     set({ isLoading: true });
     try {
-      // Read the current user ID from the auth store — no extra API call needed.
       const { useAuthStore } = await import('./useAuthStore');
       const currentUserId = useAuthStore.getState().user?.id;
       if (!currentUserId) {
-        // Not authenticated yet; clear state and bail out gracefully.
         set({ chats: [], isLoading: false });
         return;
       }
 
       const response = await api.get('/conversations');
-      const chats = response.data.map((c: any) => mapApiChat(c, currentUserId));
+      const items = Array.isArray(response.data) ? response.data : [];
+      const chats = items.map((c: Record<string, any>) => mapApiChat(c, currentUserId));
       set({ chats, isLoading: false });
     } catch (error) {
       console.error('Failed to fetch chats:', error);
@@ -86,13 +94,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-
   fetchMessages: async (chatId) => {
     try {
       const response = await api.get(`/conversations/${chatId}/messages`);
-      const messages = response.data.map(mapApiMessage);
+      // Backend returns { messages: Message[], has_more, next_cursor }
+      const raw = response.data;
+      const items = Array.isArray(raw) ? raw : raw?.messages ?? [];
+      const messages = items.map(mapApiMessage);
       set((state) => ({
-        messages: { ...state.messages, [chatId]: messages }
+        messages: { ...state.messages, [chatId]: messages },
       }));
     } catch (error) {
       console.error('Failed to fetch messages:', error);
@@ -100,62 +110,66 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   sendMessage: async (chatId, content) => {
-    try {
-      const response = await api.post(`/conversations/${chatId}/messages`, { content });
-      const newMessage = mapApiMessage(response.data);
-      get().addMessage(newMessage);
-    } catch (error) {
-      console.error('Failed to send message:', error);
-      throw error;
-    }
+    const response = await api.post(`/conversations/${chatId}/messages`, { content });
+    const newMessage = mapApiMessage(response.data);
+    get().addMessage(newMessage);
   },
 
   createConversation: async (participantId) => {
-    try {
-      const response = await api.post('/conversations', {
-        participant_ids: [participantId],
-        is_group: false
+    const { useAuthStore } = await import('./useAuthStore');
+    const currentUserId = useAuthStore.getState().user?.id || '';
+
+    const response = await api.post('/conversations', {
+      participant_ids: [participantId],
+      is_group: false,
+    });
+
+    const created = response.data;
+    if (created?.id) {
+      const mapped = mapApiChat(created, currentUserId);
+      set((state) => {
+        if (state.chats.some((c) => c.id === mapped.id)) return state;
+        return { chats: [mapped, ...state.chats] };
       });
-      return response.data.id;
-    } catch (error) {
-      console.error('Failed to create conversation:', error);
-      throw error;
     }
+
+    return created.id;
   },
 
-  addMessage: (message) => set((state) => {
-    const chatId = message.chatId;
-    const existingMessages = state.messages[chatId] || [];
-    
-    // Avoid duplicates if message came via both REST and WebSocket
-    if (existingMessages.some(m => m.id === message.id)) return state;
+  addMessage: (message) =>
+    set((state) => {
+      const chatId = message.chatId;
+      const existingMessages = state.messages[chatId] || [];
+      if (existingMessages.some((m) => m.id === message.id)) return state;
 
-    const updatedMessages = {
-      ...state.messages,
-      [chatId]: [...existingMessages, message]
-    };
+      const updatedMessages = {
+        ...state.messages,
+        [chatId]: [...existingMessages, message],
+      };
 
-    const updatedChats = state.chats.map(chat => 
-      chat.id === chatId 
-        ? { ...chat, lastMessage: message.content, updatedAt: message.createdAt } 
-        : chat
-    );
+      const updatedChats = state.chats.map((chat) =>
+        chat.id === chatId
+          ? { ...chat, lastMessage: message.content, updatedAt: message.createdAt }
+          : chat,
+      );
 
-    // Sort chats
-    updatedChats.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+      updatedChats.sort(
+        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+      );
 
-    return {
-      messages: updatedMessages,
-      chats: updatedChats
-    };
-  }),
+      return {
+        messages: updatedMessages,
+        chats: updatedChats,
+      };
+    }),
 
   markAsRead: async (chatId) => {
-    // In a real app, call API to mark messages as read
     set((state) => ({
-      chats: state.chats.map(chat => 
-        chat.id === chatId ? { ...chat, unreadCount: 0 } : chat
-      )
+      chats: state.chats.map((chat) =>
+        chat.id === chatId ? { ...chat, unreadCount: 0 } : chat,
+      ),
     }));
-  }
+  },
+
+  reset: () => set({ chats: [], messages: {}, isLoading: false }),
 }));

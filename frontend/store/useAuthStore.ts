@@ -5,28 +5,30 @@ export interface User {
   email: string;
   firstName: string;
   lastName: string;
+  bio?: string;
   avatarUrl?: string;
   isPrivate: boolean;
 }
 
-// The API returns first_last_name, avatar_url, is_private
 interface ApiUser {
   id: string;
   email: string;
   first_last_name: string;
-  avatar_url?: string;
+  bio?: string | null;
+  avatar_url?: string | null;
   is_private: boolean;
 }
 
 const mapApiUser = (apiUser: ApiUser): User => {
-  const [firstName, ...rest] = (apiUser.first_last_name || '').split(' ');
+  const [firstName, ...rest] = (apiUser.first_last_name || '').trim().split(' ');
   return {
     id: apiUser.id,
-    email: apiUser.email,
+    email: apiUser.email || '',
     firstName: firstName || '',
     lastName: rest.join(' ') || '',
-    avatarUrl: apiUser.avatar_url,
-    isPrivate: apiUser.is_private,
+    bio: apiUser.bio || '',
+    avatarUrl: apiUser.avatar_url || undefined,
+    isPrivate: Boolean(apiUser.is_private),
   };
 };
 
@@ -36,17 +38,50 @@ interface AuthState {
   isLoading: boolean;
   setUser: (user: User | null) => void;
   setLoading: (isLoading: boolean) => void;
-  login: (data: any) => Promise<void>;
-  register: (data: any) => Promise<void>;
+  login: (data: { email: string; password: string }) => Promise<void>;
+  register: (data: {
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+  }) => Promise<void>;
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
 }
+
+const resetAllFeatureStores = async () => {
+  const [
+    { useSocketStore },
+    { usePostStore },
+    { useChatStore },
+    { useGroupStore },
+    { useNotificationStore },
+    { useUserStore },
+    { useSearchStore },
+  ] = await Promise.all([
+    import('./useSocketStore'),
+    import('./usePostStore'),
+    import('./useChatStore'),
+    import('./useGroupStore'),
+    import('./useNotificationStore'),
+    import('./useUserStore'),
+    import('./useSearchStore'),
+  ]);
+
+  useSocketStore.getState().disconnect();
+  usePostStore.getState().reset();
+  useChatStore.getState().reset();
+  useGroupStore.getState().reset();
+  useNotificationStore.getState().reset();
+  useUserStore.getState().reset();
+  useSearchStore.getState().reset();
+};
 
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   isAuthenticated: false,
   isLoading: true,
-  
+
   setUser: (user) => set({ user, isAuthenticated: !!user }),
   setLoading: (isLoading) => set({ isLoading }),
 
@@ -56,13 +91,13 @@ export const useAuthStore = create<AuthState>((set) => ({
       email: data.email,
       password: data.password,
     });
-    
+
     const { access_token, user: apiUser } = response.data;
-    if (access_token) {
+    if (access_token && typeof window !== 'undefined') {
       localStorage.setItem('access_token', access_token);
     }
-    
-    set({ user: mapApiUser(apiUser), isAuthenticated: true });
+
+    set({ user: mapApiUser(apiUser), isAuthenticated: true, isLoading: false });
   },
 
   register: async (data) => {
@@ -72,13 +107,13 @@ export const useAuthStore = create<AuthState>((set) => ({
       password: data.password,
       first_last_name: `${data.firstName} ${data.lastName}`.trim(),
     });
-    
+
     const { access_token, user: apiUser } = response.data;
-    if (access_token) {
+    if (access_token && typeof window !== 'undefined') {
       localStorage.setItem('access_token', access_token);
     }
-    
-    set({ user: mapApiUser(apiUser), isAuthenticated: true });
+
+    set({ user: mapApiUser(apiUser), isAuthenticated: true, isLoading: false });
   },
 
   logout: async () => {
@@ -88,29 +123,34 @@ export const useAuthStore = create<AuthState>((set) => ({
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
-      localStorage.removeItem('access_token');
-      set({ user: null, isAuthenticated: false });
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('access_token');
+      }
+      await resetAllFeatureStores();
+      set({ user: null, isAuthenticated: false, isLoading: false });
     }
   },
 
   checkAuth: async () => {
     set({ isLoading: true });
     try {
-      const token = localStorage.getItem('access_token');
+      const token =
+        typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
       if (!token) {
         set({ user: null, isAuthenticated: false, isLoading: false });
         return;
       }
-      
+
       const api = (await import('@/lib/axios')).default;
-      // Using /users/me as the session validation endpoint
       const response = await api.get('/users/me');
       set({ user: mapApiUser(response.data), isAuthenticated: true });
-    } catch (error) {
-      localStorage.removeItem('access_token');
+    } catch {
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('access_token');
+      }
       set({ user: null, isAuthenticated: false });
     } finally {
       set({ isLoading: false });
     }
-  }
+  },
 }));
