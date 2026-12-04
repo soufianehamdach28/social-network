@@ -1,223 +1,169 @@
-# 🚀 Full Stack Social Network (NestJS + Next.js + PostgreSQL)
+# Sayplaza
 
-![NestJS](https://img.shields.io/badge/NestJS-E0234E?style=for-the-badge&logo=nestjs&logoColor=white)
-![Next.js](https://img.shields.io/badge/Next.js-000000?style=for-the-badge&logo=next.js&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?style=for-the-badge&logo=postgresql&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)
+**Sayplaza** is a full-stack, real-time social networking platform built with **NestJS**, **Next.js (App Router)**, **PostgreSQL**, **Redis**, and **S3-compatible object storage**. Designed around an **Editorial Monochrome + Crimson Spark** aesthetic with full **Dark & Light themes**, responsive layouts across mobile/tablet/desktop, and live WebSocket messaging and notifications.
 
 ---
 
-# 📌 1. Project Overview
+## Key Features
 
-This project is a **full-featured social network application** similar to Facebook or Instagram. 
-
-👉 **Users can:**
-* Create accounts (Public or Private)
-* Share posts (with images and privacy settings)
-* Follow other users (Accept/Decline requests)
-* Chat in real-time (Private and Groups)
-* Join communities and groups 
-* Receive real-time notifications
-
----
-
-# 🧠 2. How the System Works (Big Picture)
-
-The system is built with a modern, scalable architecture divided into 3 main parts:
-
-### 1. Frontend (Next.js)
-👉 What the user sees and interacts with. Built with React and Tailwind CSS.
-### 2. Backend (NestJS)
-👉 The brain of the application (logic + REST API + WebSockets).
-### 3. Database (PostgreSQL)
-👉 Relational database that stores all data safely and efficiently.
-
-## 🔄 Request Flow Example
-1. User clicks "Create Post"
-2. Frontend sends an HTTP request to the backend
-3. Backend processes the request and validates data
-4. Data is saved in the PostgreSQL database
-5. Backend sends a success response
-6. Frontend updates the UI
+- **Home Feed & Discover**: Cursor-paginated chronological following feed (`/feed`) and public discovery feed (`/feed/discover`), backed by Redis caching and BullMQ background workers.
+- **Posts & Engagement**: Create, edit, and delete posts with granular privacy (`public`, `friends`, `private`), likes, nested comments, and saved bookmarks.
+- **Social Graph & Privacy**: Public/private accounts, follow/unfollow, follow request approval workflow, mutual-follow friend visibility, and bidirectional user blocking.
+- **Real-Time Messaging**: Direct and group conversations over Socket.IO (`/chat`) with online/offline presence, typing indicators, read receipts, and REST-to-WebSocket fan-out.
+- **Real-Time Notifications**: Live notification delivery over Socket.IO (`/notifications`) processed asynchronously via BullMQ with per-user mute and preference filtering.
+- **Communities & Events**: Public and private groups with member management, group feeds, and community events with RSVP status (`going`, `interested`, `not_going`).
+- **Unified Search**: Trigram-indexed (`pg_trgm`) search across users, posts, and groups with privacy and block-list enforcement.
+- **Modern Responsive UI**:
+  - **Editorial Monochrome + Crimson Spark** design system with persistent **Dark / Light** theme switching (`#0c0c0d` / `#ff3b5c` dark; `#ffffff` / `#e11d48` light).
+  - Adaptive 3-column desktop shell, tablet rail, and mobile top bar + 5-tab bottom navigation.
+  - Connection-aware **Splash Screen** that prevents layout flash and informs users on slow networks.
+- **Security Hardened**:
+  - Session-backed JWT authentication with server-side logout revocation and soft-delete validation.
+  - Global tiered rate limiting (`@nestjs/throttler`) with strict overrides on `/auth/login` and `/auth/register`.
+  - Strict DTO validation (`class-validator`), UUID parameter validation, centralized error sanitization, and object-level authorization checks across chats, posts, profiles, and groups.
 
 ---
 
-# 🧱 3. Tech Stack
+## Architecture Overview
 
-## Backend
-* **NestJS** (Node.js framework)
-* **WebSockets** (Real-time features via NestJS Gateway)
-* **REST API** (with secure routes and middleware)
-
-## Frontend
-* **Next.js** (React framework - App Router)
-* **Tailwind CSS** (for styling)
-* **Fetch API / Axios** (for data fetching)
-* **React Context / Zustand** (for state management)
-
-## Database
-* **PostgreSQL** (Relational Database)
-
----
-
-# ⚙️ 4. Backend Explanation (NestJS)
-
-The backend is modular. Each feature is isolated into its own module for scalability and maintainability.
-
-## 📁 Structure
 ```text
-src/
-├── modules/
-│   ├── auth/          # Login & registration (Sessions/Cookies, bcrypt)
-│   ├── users/         # Profiles, public/private accounts
-│   ├── posts/         # Feed, posts, comments, likes
-│   ├── follows/       # Follow graphs, requests
-│   ├── groups/        # Communities, group posts, events
-│   ├── chat/          # Real-time WebSocket messaging
-│   ├── notifications/ # Real-time alerts
-│   ├── feed/          # Smart feed ranking algorithm
-│   └── search/        # Full-text PostgreSQL search
-├── common/            # Guards, interceptors, filters
-├── database/          # Entities and migrations
-└── main.ts
-```
-
-## 🔐 Core Modules Breakdown
-
-* **Auth Module:** Handles sessions, cookies, and password hashing (bcrypt). Endpoints include `/auth/register`, `/auth/login`, and `/auth/logout`.
-* **Posts Module:** Core platform feature allowing image uploads, privacy toggles, and managing likes/comments.
-* **Chat Module:** Uses WebSockets for real-time private/group messages, typing indicators, and online status.
-* **Groups Module:** Allows creating communities, joining via invites, making group posts, and scheduling events.
-
----
-
-# 🗄️ 5. Database Design (PostgreSQL)
-
-The database schema is highly relational, connecting users, their content, and interactions.
-
-## 👤 Users & Social Graph
-* **users**: `id`, `email`, `password_hash`, `first_last_name`, `avatar_url`, `is_private`, `is_online`, `last_seen`
-* **sessions**: Tracks active login tokens and expirations.
-* **follows**: `follower_id`, `following_id`
-* **follow_requests**: Manages pending follow requests for private profiles.
-* **blocked_users**: Social privacy controls.
-
-## 📝 Posts & Interactions
-* **posts**: `id`, `user_id`, `content`, `image_url`, `privacy`, `likes_count`, `comments_count`
-* **comments**: Allows threaded replies via `parent_id`.
-* **likes**: Connects users to liked posts.
-* **saved_posts**: Bookmarked content.
-
-## 👥 Groups & Events
-* **groups**: `id`, `creator_id`, `title`, `description`
-* **group_members**: Manages roles (admin/member) and statuses.
-* **group_posts** & **events**: Community content and scheduled events (with `event_responses`).
-
-## 💬 Chat & Notifications
-* **conversations** & **messages**: Tracks sender, receiver, and read receipts (`sent/delivered/seen`).
-* **notifications**: Triggers alerts (`type`, `reference_id`, `is_read`).
-* **activities**: Advanced tracking for analytics.
-
----
-
-# 🎨 6. Frontend Explanation (Next.js)
-
-The frontend uses Next.js App Router to organize pages clearly.
-
-## 📁 Structure & Pages
-```text
-app/
-├── (auth)/        # Login and Register pages
-├── feed/          # Smart feed with popular posts and create post UI
-├── profile/       # User profile, posts, followers/following lists
-├── messages/      # Real-time chat interface
-├── groups/        # Browse communities and view events
-├── notifications/ # Live action alerts
+┌─────────────────────────────────────────────────────────────────────────┐
+│                          Sayplaza Stack                                 │
+├─────────────────────────────┬───────────────────────────────────────────┤
+│  Frontend (:3000)           │  Next.js 16 (App Router) · React 19       │
+│  frontend/                  │  Tailwind CSS v4 · Zustand · Socket.IO    │
+└──────────────┬──────────────┴─────────────────────┬─────────────────────┘
+               │ REST (Axios) + WebSockets          │
+               ▼                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  Backend API & Gateways (:8000)                                         │
+│  NestJS 11 · Prisma 6 · Passport JWT · Socket.IO (/chat, /notifications)│
+│  ThrottlerGuard · BullMQ Workers · Redis Cache                          │
+└──────┬──────────────────────┬─────────────────────┬─────────────────────┘
+       │                      │                     │
+       ▼                      ▼                     ▼
+┌──────────────┐      ┌──────────────┐      ┌──────────────────────────┐
+│ PostgreSQL   │      │ Redis 7      │      │ S3 Storage (pgsty/silo)  │
+│ 15 (:5432)   │      │ (:6379)      │      │ API :9000 · UI :9001     │
+│ 28 Tables    │      │ Cache+Queues │      │ Provisioned Media Bucket │
+└──────────────┘      └──────────────┘      └──────────────────────────┘
 ```
 
 ---
 
-# ⚡ 7. Advanced Features Explained
+## Tech Stack
 
-* **🧠 Smart Feed:** Ranks posts by engagement `(likes × 2) + comments + recency` rather than just chronological order.
-* **🔎 Search Engine:** Uses PostgreSQL full-text search to find people, posts, and groups quickly.
-* **💬 Real-Time System:** Instantly delivers messages, typing indicators, read receipts, and handles "Online Status" via WebSockets.
-* **🔐 Advanced Privacy:** Granular controls for post visibility, blocking users, and setting entire accounts to "private".
-* **📋 Moderation & Analytics:** Built-in reporting system for toxic content and activity tracking to understand user behavior.
-
----
-
-# 🐳 8. Docker Environment
-
-Docker ensures the application runs consistently across any environment using isolated containers:
-1. **Backend Container:** Hosts the NestJS server.
-2. **Database Container:** Hosts the PostgreSQL server.
-3. **Frontend Container:** Hosts the Next.js React app.
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | Next.js `16.2.3`, React `19`, TypeScript `5`, Tailwind CSS `v4`, Zustand `5`, TanStack React Query, Axios, React Hook Form, Zod, `socket.io-client`, Lucide Icons |
+| **Backend** | NestJS `11`, TypeScript `5.7`, Prisma `6.19`, Passport JWT, `bcrypt`, Socket.IO `4.8`, BullMQ `5`, `ioredis`, `@nestjs/throttler`, `class-validator`, `@aws-sdk/client-s3`, `sharp` |
+| **Database** | PostgreSQL `15` (`postgres:15-alpine`) with `uuid-ossp` and `pg_trgm` extensions |
+| **Infrastructure** | Docker & Docker Compose, Redis `7` (`redis:7-alpine`), S3-compatible storage (`pgsty/silo`) |
 
 ---
 
-# 🎯 9. Development Roadmap
+## Quick Start (Docker Compose)
 
-1. Authentication & Users
-2. Posts & Follows
-3. Chat & Notifications
-4. Groups & Events
-5. Advanced Features (Feed, Search, Analytics)
+### Prerequisites
+- [Docker](https://docs.docker.com/get-docker/) and Docker Compose v2
 
----
+### 1. Start All Services
+```bash
+git clone https://github.com/soufianehamdach28/social-network
+cd social-network
+docker compose up -d --build
+```
 
-# 💡 10. Conclusion
+### 2. Apply Migrations & Seed Demo Data
+The seed script populates all **28 tables** with realistic users, posts, comments, likes, follows, groups, events, conversations, messages, and notifications:
 
-This architecture is **scalable**, **maintainable**, and strictly follows **industry standards**. By completing this, you implement core full-stack features: scalable database schema design, real-time connection management, security, and smart algorithms.
+```bash
+docker compose exec backend npx prisma migrate deploy
+docker compose exec backend npx prisma db seed
+```
 
-🔥 **This is a production-ready architecture.**
+### 3. Access the Application
 
----
+| Service | URL |
+| :--- | :--- |
+| **Sayplaza Web App** | http://localhost:3000 |
+| **Backend REST API** | http://localhost:8000 |
+| **S3 Storage Console (Silo)** | http://localhost:9001 (`minioadmin` / `minioadmin`) |
+| **PostgreSQL** | `localhost:5432` (`postgres` / `password` / DB `social_network`) |
+| **Redis** | `localhost:6379` |
 
-# 🚀 11. Quick Start (Run Locally)
+### Demo Accounts (Seeded)
 
-The easiest way to run the entire application is using Docker. The provided `docker-compose.yml` sets up the Database, Redis, MinIO, Backend, and Frontend automatically.
+All seeded accounts share the password **`password123`**:
 
-## Prerequisites
-* **Docker** & **Docker Compose** installed on your machine.
-* **Git** to clone the repository.
-
-## Installation Steps
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/soufianehamdach28/social-network.git
-   cd social-network
-   ```
-
-2. **Start the application with Docker Compose**
-   ```bash
-   docker-compose up -d
-   ```
-
-3. **Access the Application**
-   * **Frontend:** http://localhost:3000
-   * **Backend API:** http://localhost:8000
-   * **MinIO Console:** http://localhost:9001 (Credentials: `minioadmin` / `minioadmin`)
-   * **PostgreSQL:** `localhost:5432`
-
-*Note: The backend container automatically installs dependencies, generates the Prisma client, and applies database migrations upon startup.*
+| Role | Email | Handle |
+| :--- | :--- | :--- |
+| Standard User | `demo@social.dev` | `@demouser` |
+| Admin | `admin@social.dev` | `@adminuser` |
+| Moderator | `mod@social.dev` | `@moduser` |
 
 ---
 
-# 🤝 12. Contributing
+## Project Structure
 
-Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
-
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+```text
+social-network/
+├── backend/                 # NestJS API, WebSockets, BullMQ workers, Prisma schema & seed
+│   ├── prisma/              # schema.prisma, migrations/, seed.ts
+│   ├── src/
+│   │   ├── common/          # JWT guard, CurrentUser decorator, exception filter, interceptors
+│   │   └── modules/         # auth, users, posts, feed, follows, follow-requests,
+│   │                        # blocked-users, groups, chat, notifications, search, cache, jobs
+│   ├── test/                # Jest E2E specs
+│   └── README.md            # Detailed Backend & API documentation
+├── frontend/                # Next.js App Router client (Sayplaza UI)
+│   ├── app/                 # (auth) & (main) route groups, globals.css, icon.svg
+│   ├── components/          # layout/, posts/, chat/, groups/, notifications/, profile/, ui/
+│   ├── lib/                 # axios client, query-client, zod validations, utils
+│   ├── store/               # 9 Zustand stores (auth, posts, chat, groups, notifications, theme...)
+│   └── README.md            # Detailed Frontend & Design System documentation
+├── database/                # PostgreSQL 15 Docker image & database documentation
+│   ├── Dockerfile
+│   └── README.md            # Schema map, indexes, migrations, backup & reset guide
+└── docker-compose.yml       # Full 5-service local stack
+```
 
 ---
 
-# 📄 13. License
+## Documentation by Workspace
 
-Distributed under the MIT License. See `LICENSE` for more information.
+- **[Backend Documentation](./backend/README.md)** — Modules, REST API endpoints, Socket.IO namespaces/events, BullMQ queues, rate limits, env vars, and test commands.
+- **[Frontend Documentation](./frontend/README.md)** — App Router pages, Zustand stores, Editorial Monochrome + Crimson Spark design tokens, dark/light themes, responsive shell, and splash screen.
+- **[Database Documentation](./database/README.md)** — PostgreSQL 15 container, extensions (`uuid-ossp`, `pg_trgm`), full 28-table domain catalog, indexes, migrations, seeding, and maintenance commands.
+
+---
+
+## Testing & Verification
+
+Run inside the Docker containers (dependencies are installed in container volumes):
+
+```bash
+# Backend build, unit tests, and E2E tests
+docker compose exec backend npm run build
+docker compose exec backend npm test
+docker compose exec backend npm run test:e2e
+
+# Frontend TypeScript check and production build
+docker compose exec frontend npx tsc --noEmit
+docker compose exec frontend npm run build
+```
+
+---
+
+## Provisioned Schema & Roadmap
+
+The PostgreSQL schema, seed script, and S3 storage service (`pgsty/silo`) already provision tables and infrastructure for upcoming feature modules:
+- **Media Uploads**: S3 bucket provisioning and `media` table ready for presigned upload endpoints (`@aws-sdk/client-s3` + `sharp`).
+- **Stories**: `stories` and `story_views` tables with scheduled BullMQ cleanup (`story.processor.ts`), ready for Story API routes & UI.
+- **Reactions, Hashtags & Moderation**: `reactions`, `hashtags`, `post_hashtags`, `reports`, `muted_users`, and `notification_preferences` tables modeled and seeded (with mute & preference filtering already active in `notification.processor.ts`).
+
+---
+
+## License
+
+This project is intended for educational and portfolio demonstration purposes.
