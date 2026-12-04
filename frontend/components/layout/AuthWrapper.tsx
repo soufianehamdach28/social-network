@@ -3,7 +3,6 @@
 import { useAuthStore } from '@/store/useAuthStore';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Spinner } from '../ui/Spinner';
 
 export function AuthWrapper({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuthStore();
@@ -21,11 +20,7 @@ export function AuthWrapper({ children }: { children: React.ReactNode }) {
   }, [isAuthenticated, isLoading, mounted, router]);
 
   if (!mounted || isLoading) {
-    return (
-      <div className="auth-loading">
-        <Spinner size="lg" />
-      </div>
-    );
+    return <div className="auth-loading" aria-hidden="true" />;
   }
 
   if (!isAuthenticated) {
