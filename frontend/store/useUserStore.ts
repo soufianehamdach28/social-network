@@ -24,6 +24,9 @@ interface UserState {
   isLoading: boolean;
   fetchProfile: (id: string) => Promise<void>;
   fetchFollowStatus: (id: string) => Promise<void>;
+  hydrateFollowStatuses: (
+    items: Array<{ id: string; status?: string; requestId?: string | null }>,
+  ) => void;
   toggleFollow: (id: string) => Promise<void>;
   updateCachedProfile: (id: string, patch: Partial<UserProfile>) => void;
   reset: () => void;
@@ -114,6 +117,21 @@ export const useUserStore = create<UserState>((set, get) => ({
     }
   },
 
+  hydrateFollowStatuses: (items) =>
+    set((state) => {
+      const nextStatuses = { ...state.followStatuses };
+      const nextRequests = { ...state.followRequestIds };
+      for (const item of items) {
+        if (!item.id) continue;
+        nextStatuses[item.id] = normalizeFollowStatus(item.status);
+        nextRequests[item.id] = item.requestId ?? nextRequests[item.id] ?? null;
+      }
+      return {
+        followStatuses: nextStatuses,
+        followRequestIds: nextRequests,
+      };
+    }),
+
   toggleFollow: async (id) => {
     const currentStatus = get().followStatuses[id] || 'none';
     const requestId = get().followRequestIds[id];
@@ -168,7 +186,13 @@ export const useUserStore = create<UserState>((set, get) => ({
           followRequestIds: { ...state.followRequestIds, [id]: null },
         }));
       }
-    } catch (error) {
+    } catch (error: any) {
+      const statusCode = error?.response?.status;
+      if (statusCode === 409 || statusCode === 404) {
+        // Client state was out of sync with server; reconcile silently
+        await get().fetchFollowStatus(id);
+        return;
+      }
       console.error('Failed to toggle follow:', error);
       set((state) => ({
         followStatuses: { ...state.followStatuses, [id]: currentStatus },

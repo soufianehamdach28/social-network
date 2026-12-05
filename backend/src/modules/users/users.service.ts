@@ -340,12 +340,25 @@ export class UsersService {
   }
 
   /**
-   * GET /users — list active non-blocked users (basic directory)
+   * GET /users — list active non-blocked users with current follow status
    */
   async findAll(currentUserId: string) {
-    const blockedIds = await this.getBlockedIds(currentUserId);
+    const [blockedIds, following, pendingRequests] = await Promise.all([
+      this.getBlockedIds(currentUserId),
+      this.prisma.follows.findMany({
+        where: { follower_id: currentUserId },
+        select: { following_id: true },
+      }),
+      this.prisma.follow_requests.findMany({
+        where: { follower_id: currentUserId, status: 'pending' },
+        select: { id: true, following_id: true },
+      }),
+    ]);
 
-    return this.prisma.users.findMany({
+    const followingSet = new Set(following.map((f) => f.following_id));
+    const pendingMap = new Map(pendingRequests.map((r) => [r.following_id, r.id]));
+
+    const users = await this.prisma.users.findMany({
       where: {
         deleted_at: null,
         id: { notIn: blockedIds },
@@ -353,6 +366,19 @@ export class UsersService {
       select: this.publicSelect,
       orderBy: { created_at: 'desc' },
       take: 50,
+    });
+
+    return users.map((u) => {
+      const follow_status = followingSet.has(u.id)
+        ? 'following'
+        : pendingMap.has(u.id)
+          ? 'pending'
+          : 'none';
+      return {
+        ...u,
+        follow_status,
+        follow_request_id: pendingMap.get(u.id) || null,
+      };
     });
   }
 }

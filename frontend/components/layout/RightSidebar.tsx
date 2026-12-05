@@ -1,22 +1,23 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Search, Users } from 'lucide-react';
+import { Users } from 'lucide-react';
 import api from '@/lib/axios';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUserStore, mapApiProfile, UserProfile } from '@/store/useUserStore';
 import { useGroupStore, mapApiGroup, Group } from '@/store/useGroupStore';
 import { Avatar } from '../ui/Avatar';
+import { SmartSearchBox } from '../search/SmartSearchBox';
+import { SidebarLegalFooter } from '../legal/SidebarLegalFooter';
+import { RightRailCardSkeleton } from '../skeletons/PageSkeletons';
 
 export function RightSidebar() {
-  const router = useRouter();
   const currentUser = useAuthStore((state) => state.user);
-  const { followStatuses, toggleFollow } = useUserStore();
-  const [searchText, setSearchText] = useState('');
+  const { followStatuses, hydrateFollowStatuses, toggleFollow } = useUserStore();
   const [suggestedUsers, setSuggestedUsers] = useState<UserProfile[]>([]);
   const [communities, setCommunities] = useState<Group[]>([]);
+  const [isLoadingRail, setIsLoadingRail] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -30,9 +31,20 @@ export function RightSidebar() {
         if (!active) return;
 
         const rawUsers = Array.isArray(usersRes.data) ? usersRes.data : [];
+        hydrateFollowStatuses(
+          rawUsers.map((u: Record<string, any>) => ({
+            id: u.id,
+            status: u.follow_status,
+            requestId: u.follow_request_id || null,
+          })),
+        );
+
         const filteredUsers = rawUsers
+          .filter(
+            (u: Record<string, any>) =>
+              u.id !== currentUser?.id && u.follow_status !== 'following',
+          )
           .map(mapApiProfile)
-          .filter((u: UserProfile) => u.id !== currentUser?.id)
           .slice(0, 4);
         setSuggestedUsers(filteredUsers);
 
@@ -40,6 +52,8 @@ export function RightSidebar() {
         setCommunities(rawGroups.map(mapApiGroup).slice(0, 4));
       } catch {
         // Silent fallback — right rail is non-blocking
+      } finally {
+        if (active) setIsLoadingRail(false);
       }
     };
 
@@ -52,34 +66,16 @@ export function RightSidebar() {
     };
   }, [currentUser?.id]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = searchText.trim();
-    if (!q) {
-      router.push('/search');
-      return;
-    }
-    router.push(`/search?q=${encodeURIComponent(q)}`);
-  };
-
   return (
     <aside className="x-right-rail" aria-label="Discovery sidebar">
-      <div className="x-right-sticky">
-        {/* Sticky Search Pill */}
-        <form onSubmit={handleSearchSubmit} className="searchbar">
-          <Search size={17} className="searchbar-icon" />
-          <input
-            type="search"
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Search"
-            aria-label="Search Sayplaza"
-            className="searchbar-input"
-          />
-        </form>
+      <div className="x-right-sticky" style={{ paddingBottom: 80 }}>
+        {/* Live Autocomplete Search Pill */}
+        <SmartSearchBox placeholder="Search Sayplaza" />
 
         {/* Active Communities */}
-        {communities.length > 0 && (
+        {isLoadingRail ? (
+          <RightRailCardSkeleton rows={3} />
+        ) : communities.length > 0 && (
           <section className="x-rail-card" aria-label="Active communities">
             <h2 className="x-rail-card-title">Communities</h2>
             <div>
@@ -127,7 +123,9 @@ export function RightSidebar() {
         )}
 
         {/* Who to follow */}
-        {suggestedUsers.length > 0 && (
+        {isLoadingRail ? (
+          <RightRailCardSkeleton rows={3} withAvatar />
+        ) : suggestedUsers.length > 0 && (
           <section className="x-rail-card" aria-label="Who to follow">
             <h2 className="x-rail-card-title">Who to follow</h2>
             <div>
@@ -201,9 +199,7 @@ export function RightSidebar() {
           </section>
         )}
 
-        <footer style={{ padding: '0 12px', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-          Sayplaza · Your Public Square · © 2026
-        </footer>
+        <SidebarLegalFooter />
       </div>
     </aside>
   );
