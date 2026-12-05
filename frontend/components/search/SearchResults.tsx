@@ -1,31 +1,52 @@
 'use client';
 
-import { useState } from 'react';
-import { UserProfile } from '@/store/useUserStore';
+import { useState, useEffect } from 'react';
+import { SearchUserResult, SearchHashtagResult } from '@/store/useSearchStore';
 import { Post } from '@/store/usePostStore';
 import { Group } from '@/store/useGroupStore';
 import { Avatar } from '../ui/Avatar';
 import { PostCard } from '../posts/PostCard';
-import { Loader2, Search, Users } from 'lucide-react';
+import { UserCardSkeleton } from '../skeletons/UserCardSkeleton';
+import { PostCardSkeleton } from '../skeletons/PostCardSkeleton';
+import { GroupCardSkeleton } from '../skeletons/PageSkeletons';
+import { Search, Users, Hash } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
 interface SearchResultsProps {
-  users: UserProfile[];
+  users: SearchUserResult[];
   posts: Post[];
   groups?: Group[];
+  hashtags?: SearchHashtagResult[];
   isSearching: boolean;
   query: string;
+  onSelectTopic?: (topicQuery: string) => void;
 }
 
 export function SearchResults({
   users,
   posts,
   groups = [],
+  hashtags = [],
   isSearching,
   query,
+  onSelectTopic,
 }: SearchResultsProps) {
   const [activeTab, setActiveTab] = useState<'people' | 'posts' | 'communities'>('people');
+
+  // Smart default tab: if user explicitly searched a #hashtag or People has 0 matches, focus Posts/Communities
+  useEffect(() => {
+    if (!query || isSearching) return;
+    if (query.trim().startsWith('#') && posts.length > 0) {
+      setActiveTab('posts');
+    } else if (users.length === 0 && posts.length > 0) {
+      setActiveTab('posts');
+    } else if (users.length === 0 && posts.length === 0 && groups.length > 0) {
+      setActiveTab('communities');
+    } else if (users.length > 0 && !query.trim().startsWith('#')) {
+      setActiveTab('people');
+    }
+  }, [query, isSearching, users.length, posts.length, groups.length]);
 
   if (!query) {
     return (
@@ -43,8 +64,22 @@ export function SearchResults({
 
   if (isSearching) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', padding: '64px 0' }}>
-        <Loader2 className="animate-spin" size={28} color="var(--accent)" />
+      <div>
+        {activeTab === 'posts' ? (
+          <>
+            <PostCardSkeleton withMedia />
+            <PostCardSkeleton withMedia={false} />
+          </>
+        ) : activeTab === 'communities' ? (
+          <GroupCardSkeleton count={4} />
+        ) : (
+          <>
+            <UserCardSkeleton />
+            <UserCardSkeleton />
+            <UserCardSkeleton />
+            <UserCardSkeleton />
+          </>
+        )}
       </div>
     );
   }
@@ -81,6 +116,49 @@ export function SearchResults({
         </button>
       </div>
 
+      {hashtags.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '10px 16px',
+            overflowX: 'auto',
+            borderBottom: '1px solid var(--border)',
+          }}
+        >
+          {hashtags.map((tag) => (
+            <button
+              key={tag.id}
+              type="button"
+              onClick={() => onSelectTopic?.(`#${tag.name}`)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: '5px 12px',
+                borderRadius: 9999,
+                border: '1px solid var(--border)',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <Hash size={13} style={{ color: 'var(--accent)' }} />
+              <span>{tag.name}</span>
+              {tag.usageCount > 0 && (
+                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginLeft: 2 }}>
+                  {tag.usageCount}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
       {activeTab === 'people' && (
         <div>
           {users.length === 0 ? (
@@ -94,6 +172,14 @@ export function SearchResults({
                 /\s+/g,
                 '',
               );
+              const relBadge = user.isFollowing
+                ? 'Following'
+                : user.followsYou
+                  ? 'Follows you'
+                  : (user.mutualCount || 0) > 0
+                    ? `${user.mutualCount} mutual`
+                    : null;
+
               return (
                 <div key={user.id} className="user-card">
                   <Link
@@ -109,7 +195,27 @@ export function SearchResults({
                   >
                     <Avatar size="md" name={fullName} src={user.avatarUrl} />
                     <div className="user-card-info">
-                      <span className="user-card-name">{fullName}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span className="user-card-name">{fullName}</span>
+                        {relBadge && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              fontSize: 11,
+                              fontWeight: 600,
+                              color: 'var(--text-secondary)',
+                              background: 'var(--bg-surface)',
+                              border: '1px solid var(--border)',
+                              padding: '1px 7px',
+                              borderRadius: 9999,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {relBadge}
+                          </span>
+                        )}
+                      </span>
                       <span className="user-card-bio">{handle}</span>
                       {user.bio && (
                         <span

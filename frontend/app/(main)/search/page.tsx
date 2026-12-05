@@ -2,7 +2,7 @@
 
 import { Suspense, useState, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { SearchBar } from '@/components/search/SearchBar';
+import { SmartSearchBox } from '@/components/search/SmartSearchBox';
 import { SearchResults } from '@/components/search/SearchResults';
 import { useSearchStore } from '@/store/useSearchStore';
 
@@ -34,7 +34,12 @@ function SearchContent() {
   return (
     <div>
       <header className="x-sticky-header" style={{ padding: '10px 16px' }}>
-        <SearchBar onSearch={handleSearch} initialValue={initialQuery} placeholder="Search people, posts, communities" />
+        <SmartSearchBox
+          onQuerySubmit={handleSearch}
+          liveUpdatePage
+          initialValue={initialQuery}
+          placeholder="Search people, posts, communities, #topics"
+        />
       </header>
 
       <section aria-label="Search results">
@@ -44,6 +49,8 @@ function SearchContent() {
           users={results.users}
           posts={results.posts}
           groups={results.groups}
+          hashtags={results.hashtags}
+          onSelectTopic={handleSearch}
         />
       </section>
     </div>

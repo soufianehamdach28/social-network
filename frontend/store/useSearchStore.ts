@@ -4,11 +4,24 @@ import { UserProfile, mapApiProfile } from './useUserStore';
 import { Post, mapApiPost } from './usePostStore';
 import { Group, mapApiGroup } from './useGroupStore';
 
+export interface SearchUserResult extends UserProfile {
+  isFollowing?: boolean;
+  followsYou?: boolean;
+  mutualCount?: number;
+}
+
+export interface SearchHashtagResult {
+  id: string;
+  name: string;
+  usageCount: number;
+}
+
 interface SearchState {
   results: {
-    users: UserProfile[];
+    users: SearchUserResult[];
     posts: Post[];
     groups: Group[];
+    hashtags: SearchHashtagResult[];
   };
   isLoading: boolean;
   search: (query: string) => Promise<void>;
@@ -17,13 +30,20 @@ interface SearchState {
   reset: () => void;
 }
 
+const mapSearchUser = (u: Record<string, any>): SearchUserResult => ({
+  ...mapApiProfile(u),
+  isFollowing: Boolean(u.is_following),
+  followsYou: Boolean(u.follows_you),
+  mutualCount: Number(u.mutual_count || 0),
+});
+
 export const useSearchStore = create<SearchState>((set) => ({
-  results: { users: [], posts: [], groups: [] },
+  results: { users: [], posts: [], groups: [], hashtags: [] },
   isLoading: false,
 
   search: async (query) => {
     if (!query.trim()) {
-      set({ results: { users: [], posts: [], groups: [] } });
+      set({ results: { users: [], posts: [], groups: [], hashtags: [] } });
       return;
     }
     set({ isLoading: true });
@@ -32,9 +52,16 @@ export const useSearchStore = create<SearchState>((set) => ({
       const raw = response.data || {};
       set({
         results: {
-          users: Array.isArray(raw.users) ? raw.users.map(mapApiProfile) : [],
+          users: Array.isArray(raw.users) ? raw.users.map(mapSearchUser) : [],
           posts: Array.isArray(raw.posts) ? raw.posts.map(mapApiPost) : [],
           groups: Array.isArray(raw.groups) ? raw.groups.map(mapApiGroup) : [],
+          hashtags: Array.isArray(raw.hashtags)
+            ? raw.hashtags.map((h: Record<string, any>) => ({
+                id: h.id,
+                name: h.name,
+                usageCount: Number(h.usage_count || 0),
+              }))
+            : [],
         },
         isLoading: false,
       });
@@ -60,5 +87,6 @@ export const useSearchStore = create<SearchState>((set) => ({
       },
     })),
 
-  reset: () => set({ results: { users: [], posts: [], groups: [] }, isLoading: false }),
+  reset: () =>
+    set({ results: { users: [], posts: [], groups: [], hashtags: [] }, isLoading: false }),
 }));
