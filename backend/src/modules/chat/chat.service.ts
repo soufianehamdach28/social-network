@@ -45,7 +45,7 @@ export class ChatService {
         participants: {
           include: {
             users: {
-              select: { id: true, first_last_name: true, avatar_url: true, is_online: true },
+              select: { id: true, first_last_name: true, avatar_url: true, is_online: true, last_seen: true },
             },
           },
         },
@@ -57,6 +57,21 @@ export class ChatService {
       },
     });
 
+    const convIds = conversations.map((c) => c.id);
+    const unreadRows =
+      convIds.length > 0
+        ? await this.prisma.messages.groupBy({
+            by: ['conversation_id'],
+            where: {
+              conversation_id: { in: convIds },
+              sender_id: { not: userId },
+              OR: [{ status: null }, { status: { not: 'seen' } }],
+            },
+            _count: { id: true },
+          })
+        : [];
+    const unreadMap = new Map(unreadRows.map((r) => [r.conversation_id, r._count.id]));
+
     return conversations.map((c) => ({
       id: c.id,
       is_group: c.is_group,
@@ -64,6 +79,7 @@ export class ChatService {
       created_at: c.created_at,
       updated_at: c.updated_at,
       message_count: c._count.messages,
+      unread_count: unreadMap.get(c.id) || 0,
       last_message: c.messages[0] || null,
       participants: c.participants.map((p) => p.users),
     }));
@@ -121,7 +137,7 @@ export class ChatService {
           participants: {
             include: {
               users: {
-                select: { id: true, first_last_name: true, avatar_url: true, is_online: true },
+                select: { id: true, first_last_name: true, avatar_url: true, is_online: true, last_seen: true },
               },
             },
           },
@@ -159,7 +175,7 @@ export class ChatService {
           participants: {
             include: {
               users: {
-                select: { id: true, first_last_name: true, avatar_url: true, is_online: true },
+                select: { id: true, first_last_name: true, avatar_url: true, is_online: true, last_seen: true },
               },
             },
           },
@@ -284,5 +300,37 @@ export class ChatService {
       where: { id: messageId },
       data: { status },
     });
+  }
+
+  /**
+   * Return all participant user IDs for a conversation (for real-time socket broadcasts).
+   */
+  async getParticipantIds(conversationId: string): Promise<string[]> {
+    const rows = await this.prisma.conversation_participants.findMany({
+      where: { conversation_id: conversationId },
+      select: { user_id: true },
+    });
+    return rows.map((r) => r.user_id);
+  }
+
+  /**
+   * PATCH /conversations/:id/read — mark all incoming unread messages in a conversation as seen
+   */
+  async markConversationAsRead(conversationId: string, viewerId: string) {
+    await this.assertParticipant(conversationId, viewerId);
+
+    const result = await this.prisma.messages.updateMany({
+      where: {
+        conversation_id: conversationId,
+        sender_id: { not: viewerId },
+        OR: [{ status: null }, { status: { not: 'seen' } }],
+      },
+      data: { status: 'seen' },
+    });
+
+    return {
+      conversation_id: conversationId,
+      updated: result.count,
+    };
   }
 }

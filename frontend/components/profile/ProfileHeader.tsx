@@ -27,7 +27,7 @@ export function ProfileHeader({ profile }: ProfileHeaderProps) {
   const handleMessageClick = async () => {
     try {
       const chatId = await createConversation(profile.id);
-      router.push(`/messages?chat=${chatId}`);
+      router.push(`/messages/t/${encodeURIComponent(chatId)}`);
     } catch (error) {
       console.error('Failed to start conversation:', error);
     }

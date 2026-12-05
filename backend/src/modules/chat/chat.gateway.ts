@@ -83,13 +83,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
       this.onlineUsers.get(userId)!.add(client.id);
 
+      const now = new Date();
       await this.prisma.users.updateMany({
         where: { id: userId, deleted_at: null },
-        data: { is_online: true, last_seen: new Date() },
+        data: { is_online: true, last_seen: now },
       });
 
       client.join(`user:${userId}`);
-      this.server.emit('userOnline', { userId });
+      this.server.emit('userOnline', { userId, lastSeen: now.toISOString() });
       this.logger.log(`User ${userId} connected`);
     } catch {
       client.disconnect();
@@ -107,12 +108,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (sockets.size === 0) {
           this.onlineUsers.delete(userId);
 
+          const now = new Date();
           await this.prisma.users.updateMany({
             where: { id: userId, deleted_at: null },
-            data: { is_online: false, last_seen: new Date() },
+            data: { is_online: false, last_seen: now },
           });
 
-          this.server.emit('userOffline', { userId });
+          this.server.emit('userOffline', { userId, lastSeen: now.toISOString() });
         }
       }
       this.logger.log(`User ${userId} disconnected`);
@@ -172,7 +174,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     try {
       const message = await this.chatService.saveMessage(conversationId, userId, content);
-      this.emitNewMessage(conversationId, message);
+      await this.emitNewMessage(conversationId, message);
       return { event: 'messageSent', data: message };
     } catch (error) {
       return { event: 'error', data: { message: (error as Error).message } };
@@ -251,10 +253,23 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   // ─── HELPERS ──────────────────────────────────────────
 
-  emitNewMessage(conversationId: string, message: unknown) {
-    if (this.server) {
+  async emitNewMessage(conversationId: string, message: unknown) {
+    if (!this.server) return;
+    try {
+      const participantIds = await this.chatService.getParticipantIds(conversationId);
+      const rooms = [
+        `conversation:${conversationId}`,
+        ...participantIds.map((id) => `user:${id}`),
+      ];
+      this.server.to(rooms).emit('newMessage', message);
+    } catch {
       this.server.to(`conversation:${conversationId}`).emit('newMessage', message);
     }
+  }
+
+  emitConversationRead(userId: string, conversationId: string) {
+    if (!this.server) return;
+    this.server.to(`user:${userId}`).emit('conversationRead', { conversationId });
   }
 
   getOnlineUsers(): string[] {

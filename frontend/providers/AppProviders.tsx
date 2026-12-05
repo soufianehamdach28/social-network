@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react';
 import { useSocketStore } from '@/store/useSocketStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { useChatStore } from '@/store/useChatStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { ToastProvider } from '@/components/ui/Toast';
-import { SplashScreen } from '@/components/ui/SplashScreen';
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -29,6 +29,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const checkAuth = useAuthStore((state) => state.checkAuth);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const fetchUnreadCount = useNotificationStore((state) => state.fetchUnreadCount);
+  const fetchChats = useChatStore((state) => state.fetchChats);
 
   useEffect(() => {
     initTheme();
@@ -39,6 +40,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     if (isAuthenticated) {
       connectSocket();
       fetchUnreadCount();
+      fetchChats();
     } else {
       disconnectSocket();
     }
@@ -46,12 +48,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     return () => {
       disconnectSocket();
     };
-  }, [isAuthenticated, connectSocket, disconnectSocket, fetchUnreadCount]);
+  }, [isAuthenticated, connectSocket, disconnectSocket, fetchUnreadCount, fetchChats]);
 
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <SplashScreen />
         {children}
       </ToastProvider>
     </QueryClientProvider>

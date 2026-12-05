@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ChatService } from './chat.service';
 import { ChatGateway } from './chat.gateway';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -53,6 +53,20 @@ export class ChatController {
   }
 
   /**
+   * PATCH /conversations/:id/read — mark all incoming messages as seen
+   */
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id/read')
+  async markAsRead(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    const result = await this.chatService.markConversationAsRead(id, user.id);
+    this.chatGateway.emitConversationRead(user.id, id);
+    return result;
+  }
+
+  /**
    * POST /conversations/:id/messages — send a message (REST + real-time broadcast)
    */
   @UseGuards(JwtAuthGuard)
@@ -63,7 +77,7 @@ export class ChatController {
     @Body() dto: SendMessageDto,
   ) {
     const message = await this.chatService.saveMessage(id, user.id, dto.content);
-    this.chatGateway.emitNewMessage(id, message);
+    await this.chatGateway.emitNewMessage(id, message);
     return message;
   }
 }

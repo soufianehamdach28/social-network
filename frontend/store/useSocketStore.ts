@@ -15,6 +15,7 @@ interface SocketState {
   leaveConversation: (conversationId: string) => void;
   emitTypingStart: (conversationId: string) => void;
   emitTypingStop: (conversationId: string) => void;
+  emitMessageSeen: (conversationId: string, messageId: string) => void;
 }
 
 const SOCKET_URL = process.env.NEXT_PUBLIC_WEBSOCKET_URL || 'http://localhost:8000';
@@ -61,20 +62,27 @@ export const useSocketStore = create<SocketState>((set, get) => ({
       });
     });
 
-    chatSocket.on('userOnline', ({ userId }: { userId: string }) => {
+    chatSocket.on('conversationRead', ({ conversationId }: { conversationId: string }) => {
+      if (!conversationId) return;
+      useChatStore.getState().clearUnreadLocal(conversationId);
+    });
+
+    chatSocket.on('userOnline', ({ userId, lastSeen }: { userId: string; lastSeen?: string }) => {
       if (!userId) return;
       set((state) => ({
         onlineUserIds: state.onlineUserIds.includes(userId)
           ? state.onlineUserIds
           : [...state.onlineUserIds, userId],
       }));
+      useChatStore.getState().updateParticipantPresence(userId, true, lastSeen);
     });
 
-    chatSocket.on('userOffline', ({ userId }: { userId: string }) => {
+    chatSocket.on('userOffline', ({ userId, lastSeen }: { userId: string; lastSeen?: string }) => {
       if (!userId) return;
       set((state) => ({
         onlineUserIds: state.onlineUserIds.filter((id) => id !== userId),
       }));
+      useChatStore.getState().updateParticipantPresence(userId, false, lastSeen);
     });
 
     chatSocket.on('userTyping', ({ userId, conversationId }: { userId: string; conversationId: string }) => {
@@ -156,6 +164,13 @@ export const useSocketStore = create<SocketState>((set, get) => ({
     const socket = get().chatSocket;
     if (socket && conversationId) {
       socket.emit('typingStop', { conversationId });
+    }
+  },
+
+  emitMessageSeen: (conversationId, messageId) => {
+    const socket = get().chatSocket;
+    if (socket && conversationId && messageId) {
+      socket.emit('messageSeen', { conversationId, messageId });
     }
   },
 }));
