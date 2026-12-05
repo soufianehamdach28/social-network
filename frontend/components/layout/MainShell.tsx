@@ -5,6 +5,7 @@ import { Sidebar } from './Sidebar';
 import { RightSidebar } from './RightSidebar';
 import { BottomNav } from './BottomNav';
 import { MobileTopBar } from './MobileTopBar';
+import { FloatingChatWidget } from '../chat/FloatingChatWidget';
 import { cn } from '@/lib/utils';
 
 export function MainShell({ children }: { children: React.ReactNode }) {
@@ -14,7 +15,7 @@ export function MainShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="x-shell">
       <div className="x-shell-inner">
-        <Sidebar />
+        <Sidebar compact={isMessagesPage} />
         <main className={cn('x-main-column', isMessagesPage && 'x-main-column-wide')}>
           <MobileTopBar />
           {children}
@@ -22,6 +23,7 @@ export function MainShell({ children }: { children: React.ReactNode }) {
         {!isMessagesPage && <RightSidebar />}
       </div>
       <BottomNav />
+      {!isMessagesPage && <FloatingChatWidget />}
     </div>
   );
 }
