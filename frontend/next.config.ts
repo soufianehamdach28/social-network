@@ -11,6 +11,13 @@ const nextConfig: NextConfig = {
       { protocol: 'https', hostname: 'fastly.picsum.photos' },
     ],
   },
+  async redirects() {
+    return [
+      { source: '/terms', destination: '/tos', permanent: true },
+      { source: '/cookies', destination: '/help/cookies', permanent: true },
+      { source: '/accessibility', destination: '/help/accessibility', permanent: true },
+    ];
+  },
 };
 
 export default nextConfig;
