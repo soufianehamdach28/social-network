@@ -163,7 +163,10 @@ export const usePostStore = create<PostState>((set, get) => ({
   },
 
   addPost: async (content, options) => {
-    const payload: Record<string, string> = { content };
+    const payload: Record<string, string> = {};
+    if (content.trim()) {
+      payload.content = content.trim();
+    }
     if (options?.imageUrl?.trim()) {
       payload.image_url = options.imageUrl.trim();
     }

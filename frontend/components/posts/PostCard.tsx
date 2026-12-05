@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Post, usePostStore } from '@/store/usePostStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '../ui/Avatar';
-import { Heart, MessageCircle, Bookmark, Trash2 } from 'lucide-react';
+import { Heart, MessageCircle, Bookmark, Trash2, Users, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { CommentSection } from './CommentSection';
 import { cn, formatRelativeTime } from '@/lib/utils';
@@ -102,6 +102,34 @@ export function PostCard({ post }: PostCardProps) {
             <span style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
               {formatRelativeTime(post.createdAt, false)}
             </span>
+            {post.privacy === 'friends' && (
+              <span
+                title="Followers only"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  color: 'var(--text-muted)',
+                  fontSize: 12,
+                }}
+              >
+                <Users size={12} />
+              </span>
+            )}
+            {post.privacy === 'private' && (
+              <span
+                title="Only me"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
+                  color: 'var(--text-muted)',
+                  fontSize: 12,
+                }}
+              >
+                <Lock size={12} />
+              </span>
+            )}
           </div>
 
           {isOwnPost && (
@@ -122,35 +150,41 @@ export function PostCard({ post }: PostCardProps) {
         </div>
 
         {/* Post Text */}
-        <p
-          style={{
-            fontSize: 15,
-            color: 'var(--text-primary)',
-            lineHeight: 1.48,
-            margin: 0,
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-word',
-          }}
-        >
-          {renderContentWithHashtags(post.content)}
-        </p>
+        {post.content.trim().length > 0 && (
+          <p
+            style={{
+              fontSize: 15,
+              color: 'var(--text-primary)',
+              lineHeight: 1.52,
+              margin: 0,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            }}
+          >
+            {renderContentWithHashtags(post.content)}
+          </p>
+        )}
 
         {/* Edge-Rounded Media Frame */}
         {post.imageUrl && (
           <div
             style={{
-              marginTop: 12,
+              marginTop: post.content.trim().length > 0 ? 12 : 6,
               borderRadius: 16,
               overflow: 'hidden',
               border: '1px solid var(--border)',
               background: 'var(--bg-surface)',
+              position: 'relative',
             }}
           >
             <img
               src={post.imageUrl}
               alt="Post media"
-              style={{ width: '100%', maxHeight: 480, objectFit: 'cover', display: 'block' }}
+              style={{ width: '100%', maxHeight: 500, objectFit: 'cover', display: 'block' }}
             />
+            {/\.gif(\?|$)/i.test(post.imageUrl) && (
+              <span className="composer-gif-badge">GIF</span>
+            )}
           </div>
         )}
 
