@@ -1,24 +1,51 @@
-export function PostCardSkeleton() {
+interface PostCardSkeletonProps {
+  withMedia?: boolean;
+}
+
+export function PostCardSkeleton({ withMedia = true }: PostCardSkeletonProps) {
   return (
-    <div className="post-skeleton" aria-hidden="true">
-      <div className="post-skeleton-header">
-        <div className="skeleton avatar-md rounded-full" />
-        <div className="post-skeleton-meta">
-          <div className="skeleton h-4 w-32" />
-          <div className="skeleton h-3 w-20 mt-1" />
+    <article className="x-post" aria-hidden="true">
+      {/* Left Avatar Column */}
+      <div
+        className="skeleton"
+        style={{ width: 42, height: 42, borderRadius: '50%', flexShrink: 0 }}
+      />
+
+      {/* Right Body Column (matches PostCard 1:1) */}
+      <div className="x-post-body">
+        {/* Inline Author Row */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+          <div className="skeleton" style={{ height: 14, width: 112, borderRadius: 6 }} />
+          <div className="skeleton" style={{ height: 12, width: 78, borderRadius: 6 }} />
+          <div className="skeleton" style={{ height: 12, width: 28, borderRadius: 6 }} />
+        </div>
+
+        {/* Post Copy Lines */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+          <div className="skeleton" style={{ height: 13.5, width: '96%', borderRadius: 6 }} />
+          <div className="skeleton" style={{ height: 13.5, width: '74%', borderRadius: 6 }} />
+        </div>
+
+        {/* Optional Rounded Media Frame */}
+        {withMedia && (
+          <div
+            className="skeleton"
+            style={{
+              height: 210,
+              width: '100%',
+              borderRadius: 16,
+              marginTop: 12,
+            }}
+          />
+        )}
+
+        {/* Action Row */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 44, marginTop: 14 }}>
+          <div className="skeleton" style={{ height: 18, width: 34, borderRadius: 9999 }} />
+          <div className="skeleton" style={{ height: 18, width: 34, borderRadius: 9999 }} />
+          <div className="skeleton" style={{ height: 18, width: 22, borderRadius: 9999 }} />
         </div>
       </div>
-      <div className="post-skeleton-body">
-        <div className="skeleton h-4 w-full" />
-        <div className="skeleton h-4 w-5/6 mt-2" />
-        <div className="skeleton h-4 w-3/4 mt-2" />
-        <div className="skeleton h-48 w-full mt-3 rounded-lg" />
-      </div>
-      <div className="post-skeleton-actions">
-        <div className="skeleton h-8 w-20" />
-        <div className="skeleton h-8 w-20" />
-        <div className="skeleton h-8 w-20" />
-      </div>
-    </div>
+    </article>
   );
 }

@@ -4,7 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { useGroupStore } from '@/store/useGroupStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '@/components/ui/Avatar';
-import { Users, Calendar, Loader2, ArrowLeft, Shield } from 'lucide-react';
+import { GroupDetailSkeleton } from '@/components/skeletons/PageSkeletons';
+import { Users, Calendar, ArrowLeft, Shield } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { GroupFeedInput } from '@/components/groups/GroupFeedInput';
@@ -46,11 +47,7 @@ export default function GroupPage({ params }: GroupPageProps) {
   }, [groupId, fetchGroup, fetchGroupPosts, fetchGroupEvents, clearCurrentGroup]);
 
   if (isLoading && !currentGroup) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', padding: '100px 0' }}>
-        <Loader2 className="animate-spin" size={32} color="var(--accent)" />
-      </div>
-    );
+    return <GroupDetailSkeleton />;
   }
 
   if (!currentGroup) {

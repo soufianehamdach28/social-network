@@ -8,7 +8,8 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { ProfileHeader } from '@/components/profile/ProfileHeader';
 import { PostCard } from '@/components/posts/PostCard';
 import { PostCardSkeleton } from '@/components/skeletons/PostCardSkeleton';
-import { Lock, ArrowLeft, Loader2 } from 'lucide-react';
+import { ProfileSkeleton } from '@/components/skeletons/ProfileSkeleton';
+import { Lock, ArrowLeft } from 'lucide-react';
 
 interface ProfilePageProps {
   params: Promise<{
@@ -50,11 +51,7 @@ export default function ProfilePage({ params }: ProfilePageProps) {
   }, [profileId, profile, isPrivateAndLocked, fetchUserPosts]);
 
   if ((!hasLoaded || isUserLoading) && !profile) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', padding: '100px 0' }}>
-        <Loader2 className="animate-spin" size={32} color="var(--accent)" />
-      </div>
-    );
+    return <ProfileSkeleton />;
   }
 
   if (!profile) {

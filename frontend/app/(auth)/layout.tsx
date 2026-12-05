@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/useAuthStore';
 import { BrandMark } from '@/components/ui/BrandMark';
-import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { SidebarLegalFooter } from '@/components/legal/SidebarLegalFooter';
 import { Sparkles, MessageCircle, Users } from 'lucide-react';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -20,11 +20,6 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
 
   return (
     <div className="x-auth-grid">
-      {/* Top-right Theme Toggle */}
-      <div style={{ position: 'absolute', top: 16, right: 16, zIndex: 10 }}>
-        <ThemeToggle />
-      </div>
-
       {/* Left Sayplaza Brand Showcase */}
       <div className="x-auth-hero">
         <div style={{ maxWidth: 440, margin: '0 auto', width: '100%' }}>
@@ -134,7 +129,10 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
 
       {/* Right Auth Form Column */}
       <div className="x-auth-panel">
-        <div style={{ width: '100%', maxWidth: 400 }}>{children}</div>
+        <div style={{ width: '100%', maxWidth: 400 }}>
+          {children}
+          <SidebarLegalFooter centered />
+        </div>
       </div>
     </div>
   );

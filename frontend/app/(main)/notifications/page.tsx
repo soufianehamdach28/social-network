@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { NotificationItem } from '@/components/notifications/NotificationItem';
-import { CheckCheck, Loader2, Bell } from 'lucide-react';
+import { NotificationSkeleton } from '@/components/skeletons/PageSkeletons';
+import { CheckCheck, Bell } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export default function NotificationsPage() {
@@ -60,9 +61,7 @@ export default function NotificationsPage() {
 
       <section aria-label="Notifications list">
         {isLoading ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: '56px 0' }}>
-            <Loader2 className="animate-spin" size={28} color="var(--accent)" />
-          </div>
+          <NotificationSkeleton count={6} />
         ) : visibleNotifications.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '64px 24px', color: 'var(--text-secondary)' }}>
             <Bell size={36} style={{ margin: '0 auto 12px', opacity: 0.6 }} />

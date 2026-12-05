@@ -66,9 +66,9 @@ export default function FeedPage() {
       <div>
         {activeLoading ? (
           <>
-            <PostCardSkeleton />
-            <PostCardSkeleton />
-            <PostCardSkeleton />
+            <PostCardSkeleton withMedia />
+            <PostCardSkeleton withMedia={false} />
+            <PostCardSkeleton withMedia />
           </>
         ) : activePosts.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>

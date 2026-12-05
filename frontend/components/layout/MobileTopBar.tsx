@@ -2,10 +2,9 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Feather, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { BrandMark } from '../ui/BrandMark';
-import { ThemeToggle } from '../ui/ThemeToggle';
 import { Avatar } from '../ui/Avatar';
 import { Modal } from '../ui/Modal';
 import { CreatePost } from '../posts/CreatePost';
@@ -27,13 +26,10 @@ export function MobileTopBar() {
             onClick={() => setComposeOpen(true)}
             className="btn btn-cta btn-sm"
             aria-label="Create post"
-            style={{ height: 32, padding: '0 12px', gap: 5 }}
+            style={{ height: 32, padding: '0 14px' }}
           >
-            <Feather size={14} />
-            <span>Post</span>
+            Post
           </button>
-
-          <ThemeToggle compact className="mobile-icon-btn" />
 
           {user && (
             <Link href={`/profile/${user.id}`} aria-label="Profile" style={{ display: 'inline-flex' }}>
