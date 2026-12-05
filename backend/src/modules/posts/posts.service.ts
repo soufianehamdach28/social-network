@@ -118,11 +118,18 @@ export class PostsService {
   // ─── POSTS CRUD ───────────────────────────────────────
 
   async create(userId: string, dto: CreatePostDto) {
+    const trimmedContent = (dto.content || '').trim();
+    const imageUrl = dto.image_url?.trim() || null;
+
+    if (!trimmedContent && !imageUrl) {
+      throw new BadRequestException('Post must include text or media');
+    }
+
     const post = await this.prisma.posts.create({
       data: {
         user_id: userId,
-        content: dto.content.trim(),
-        image_url: dto.image_url || null,
+        content: trimmedContent,
+        image_url: imageUrl,
         privacy: dto.privacy || 'public',
       },
       include: this.postInclude,

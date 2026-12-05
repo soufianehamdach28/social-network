@@ -1,12 +1,12 @@
-import { IsString, IsNotEmpty, MaxLength, IsOptional, IsIn, IsUrl } from 'class-validator';
+import { IsString, MaxLength, IsOptional, IsIn, IsUrl } from 'class-validator';
 
 export class CreatePostDto {
   @IsString()
-  @IsNotEmpty()
+  @IsOptional()
   @MaxLength(5000)
-  content: string;
+  content?: string;
 
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true, require_tld: false })
   @IsOptional()
   image_url?: string;
 

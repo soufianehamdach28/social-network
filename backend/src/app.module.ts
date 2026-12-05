@@ -18,6 +18,7 @@ import { FeedModule } from './modules/feed/feed.module';
 import { FollowRequestsModule } from './modules/follow-requests/follow-requests.module';
 import { FollowsModule } from './modules/follows/follows.module';
 import { GroupsModule } from './modules/groups/groups.module';
+import { MediaModule } from './modules/media/media.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PostsModule } from './modules/posts/posts.module';
 import { SearchModule } from './modules/search/search.module';
@@ -49,6 +50,7 @@ import { UsersModule } from './modules/users/users.module';
     FollowRequestsModule,
     FollowsModule,
     GroupsModule,
+    MediaModule,
     NotificationsModule,
     PostsModule,
     SearchModule,
