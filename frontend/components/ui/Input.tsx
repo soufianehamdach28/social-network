@@ -39,7 +39,11 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             {...props}
           />
 
-          {rightIcon && <span className="input-icon-right">{rightIcon}</span>}
+          {rightIcon && (
+            <span className="input-icon-right" style={{ pointerEvents: 'auto' }}>
+              {rightIcon}
+            </span>
+          )}
         </div>
 
         {(error || helperText) && (
