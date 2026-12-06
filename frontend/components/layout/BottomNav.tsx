@@ -1,26 +1,39 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { Home, Compass, Bell, Mail, Users } from 'lucide-react';
+import {
+  HomeIcon,
+  ExploreIcon,
+  NotificationsIcon,
+  MessagesIcon,
+  CommunitiesIcon,
+} from '../ui/NavIcons';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { useChatStore } from '@/store/useChatStore';
 
 export function BottomNav() {
   const pathname = usePathname();
   const unreadCount = useNotificationStore((state) => state.unreadCount);
+  const unreadMessagesCount = useChatStore((state) => state.unreadCount);
 
   const links = [
-    { href: '/', icon: Home, label: 'Home' },
-    { href: '/search', icon: Compass, label: 'Explore' },
-    { href: '/groups', icon: Users, label: 'Communities' },
+    { href: '/', icon: HomeIcon, label: 'Home' },
+    { href: '/search', icon: ExploreIcon, label: 'Explore' },
+    { href: '/groups', icon: CommunitiesIcon, label: 'Communities' },
     {
       href: '/notifications',
-      icon: Bell,
+      icon: NotificationsIcon,
       label: 'Notifications',
       badge: unreadCount > 0,
     },
-    { href: '/messages', icon: Mail, label: 'Messages' },
+    {
+      href: '/messages',
+      icon: MessagesIcon,
+      label: 'Messages',
+      badge: unreadMessagesCount > 0,
+    },
   ];
 
   return (
@@ -39,7 +52,7 @@ export function BottomNav() {
             className={cn('bottom-nav-link', isActive && 'bottom-nav-link-active')}
           >
             <div className="bottom-nav-icon">
-              <Icon size={22} strokeWidth={isActive ? 2.4 : 1.9} />
+              <Icon size={23} active={isActive} />
               {link.badge && <span className="bottom-nav-badge" />}
             </div>
           </Link>
