@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Sparkles, Compass } from 'lucide-react';
 import { usePostStore } from '@/store/usePostStore';
 import { CreatePost } from '@/components/posts/CreatePost';
 import { PostCard } from '@/components/posts/PostCard';
 import { PostCardSkeleton } from '@/components/skeletons/PostCardSkeleton';
-import { cn } from '@/lib/utils';
+import { FilterPillBar, EmptyState } from '@/components/ui/PagePrimitives';
 
 type FeedTab = 'for-you' | 'discover';
 
@@ -35,31 +36,23 @@ export default function FeedPage() {
 
   return (
     <div>
-      {/* X Sticky Glass Header with For you / Discover Tabs */}
-      <header className="x-sticky-header">
-        <div className="x-tabs" role="tablist" aria-label="Feed tabs">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'for-you'}
-            onClick={() => setActiveTab('for-you')}
-            className={cn('x-tab', activeTab === 'for-you' && 'x-tab-active')}
-          >
-            For you
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'discover'}
-            onClick={() => setActiveTab('discover')}
-            className={cn('x-tab', activeTab === 'discover' && 'x-tab-active')}
-          >
-            Discover
-          </button>
-        </div>
+      {/* Unified Sticky Header with Pill Switcher */}
+      <header
+        className="x-sticky-header"
+        style={{ borderBottom: '1px solid var(--border)', padding: '10px 0' }}
+      >
+        <FilterPillBar
+          ariaLabel="Feed tabs"
+          activeId={activeTab}
+          onChange={setActiveTab}
+          items={[
+            { id: 'for-you', label: 'For you', icon: <Sparkles size={13} /> },
+            { id: 'discover', label: 'Discover', icon: <Compass size={13} /> },
+          ]}
+        />
       </header>
 
-      {/* Inline X Composer */}
+      {/* Inline Post Composer */}
       <CreatePost />
 
       {/* Timeline Stream */}
@@ -71,16 +64,15 @@ export default function FeedPage() {
             <PostCardSkeleton withMedia />
           </>
         ) : activePosts.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>
-            <p style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>
-              {activeTab === 'for-you' ? 'Welcome to your timeline' : 'Nothing to discover yet'}
-            </p>
-            <p style={{ fontSize: 14, margin: 0 }}>
-              {activeTab === 'for-you'
+          <EmptyState
+            icon={activeTab === 'for-you' ? <Sparkles size={22} /> : <Compass size={22} />}
+            title={activeTab === 'for-you' ? 'Welcome to your timeline' : 'Nothing to discover yet'}
+            description={
+              activeTab === 'for-you'
                 ? 'Share a post above or follow people in the sidebar to fill your feed.'
-                : 'Check back soon for trending public posts.'}
-            </p>
-          </div>
+                : 'Check back soon for trending public posts across Sayplaza.'
+            }
+          />
         ) : (
           activePosts.map((post) => (
             <div key={post.id} className="animate-fade-in">

@@ -1,5 +1,6 @@
-import { Injectable, NotFoundException, ForbiddenException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, ConflictException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
+import { CacheService } from '../cache/cache.service';
 import { CreateGroupDto } from './dto/create-group.dto';
 import { UpdateGroupDto } from './dto/update-group.dto';
 import { CreateGroupPostDto } from './dto/create-group-post.dto';
@@ -7,7 +8,10 @@ import { CreateEventDto } from './dto/create-event.dto';
 
 @Injectable()
 export class GroupsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private cache?: CacheService,
+  ) {}
 
   // ─── GROUPS CRUD ──────────────────────────────────────
 
@@ -33,6 +37,8 @@ export class GroupsService {
       return created;
     });
 
+    await this.cache?.invalidate('groups:list:*');
+
     return {
       ...group,
       is_member: true,
@@ -42,6 +48,8 @@ export class GroupsService {
   }
 
   async findAll(currentUserId: string) {
+    const cacheKey = `groups:list:${currentUserId}`;
+    const compute = async () => {
     const [groups, memberships] = await Promise.all([
       this.prisma.groups.findMany({
         orderBy: { created_at: 'desc' },
@@ -64,9 +72,13 @@ export class GroupsService {
       is_member: memberMap.has(g.id),
       my_role: memberMap.get(g.id) ?? null,
     }));
+    };
+    return this.cache ? this.cache.getOrSet(cacheKey, 60, compute) : compute();
   }
 
   async findOne(groupId: string, currentUserId: string) {
+    const cacheKey = `groups:detail:${groupId}:${currentUserId}`;
+    const compute = async () => {
     const group = await this.prisma.groups.findUnique({
       where: { id: groupId },
       include: {
@@ -86,21 +98,32 @@ export class GroupsService {
       is_member: !!membership,
       my_role: membership?.role || null,
     };
+    };
+    return this.cache ? this.cache.getOrSet(cacheKey, 60, compute) : compute();
   }
 
   async update(groupId: string, userId: string, dto: UpdateGroupDto) {
     await this.assertAdmin(groupId, userId);
 
-    return this.prisma.groups.update({
+    const updated = await this.prisma.groups.update({
       where: { id: groupId },
       data: dto,
     });
+    await this.cache?.invalidateMany(['groups:list:*', `groups:detail:${groupId}:*`]);
+    return updated;
   }
 
   async remove(groupId: string, userId: string) {
     await this.assertAdmin(groupId, userId);
 
     await this.prisma.groups.delete({ where: { id: groupId } });
+    await this.cache?.invalidateMany([
+      'groups:list:*',
+      `groups:detail:${groupId}:*`,
+      `groups:members:${groupId}`,
+      `groups:posts:${groupId}`,
+      `groups:events:${groupId}:*`,
+    ]);
     return { message: 'Group deleted' };
   }
 
@@ -124,6 +147,12 @@ export class GroupsService {
       },
     });
 
+    await this.cache?.invalidateMany([
+      'groups:list:*',
+      `groups:detail:${groupId}:*`,
+      `groups:members:${groupId}`,
+    ]);
+
     return { message: 'Joined group successfully' };
   }
 
@@ -142,10 +171,18 @@ export class GroupsService {
       throw new NotFoundException('You are not a member of this group');
     }
 
+    await this.cache?.invalidateMany([
+      'groups:list:*',
+      `groups:detail:${groupId}:*`,
+      `groups:members:${groupId}`,
+    ]);
+
     return { message: 'Left group successfully' };
   }
 
   async getMembers(groupId: string) {
+    const cacheKey = `groups:members:${groupId}`;
+    const compute = async () => {
     const group = await this.prisma.groups.findUnique({ where: { id: groupId } });
     if (!group) throw new NotFoundException('Group not found');
 
@@ -165,11 +202,15 @@ export class GroupsService {
       joined_at: m.joined_at,
       user: m.users,
     }));
+    };
+    return this.cache ? this.cache.getOrSet(cacheKey, 60, compute) : compute();
   }
 
   // ─── GROUP POSTS ──────────────────────────────────────
 
   async getGroupPosts(groupId: string) {
+    const cacheKey = `groups:posts:${groupId}`;
+    const compute = async () => {
     const group = await this.prisma.groups.findUnique({ where: { id: groupId } });
     if (!group) throw new NotFoundException('Group not found');
 
@@ -183,12 +224,14 @@ export class GroupsService {
         },
       },
     });
+    };
+    return this.cache ? this.cache.getOrSet(cacheKey, 45, compute) : compute();
   }
 
   async createGroupPost(groupId: string, userId: string, dto: CreateGroupPostDto) {
     await this.assertMember(groupId, userId);
 
-    return this.prisma.group_posts.create({
+    const created = await this.prisma.group_posts.create({
       data: {
         group_id: groupId,
         user_id: userId,
@@ -201,6 +244,8 @@ export class GroupsService {
         },
       },
     });
+    await this.cache?.del(`groups:posts:${groupId}`);
+    return created;
   }
 
   async deleteGroupPost(postId: string, userId: string) {
@@ -221,6 +266,9 @@ export class GroupsService {
     }
 
     await this.prisma.group_posts.delete({ where: { id: postId } });
+    if (post.group_id) {
+      await this.cache?.del(`groups:posts:${post.group_id}`);
+    }
     return { message: 'Group post deleted' };
   }
 
@@ -229,7 +277,7 @@ export class GroupsService {
   async createEvent(groupId: string, userId: string, dto: CreateEventDto) {
     await this.assertMember(groupId, userId);
 
-    return this.prisma.events.create({
+    const created = await this.prisma.events.create({
       data: {
         group_id: groupId,
         creator_id: userId,
@@ -241,21 +289,47 @@ export class GroupsService {
         users: { select: { id: true, first_last_name: true, avatar_url: true } },
       },
     });
+
+    await this.cache?.invalidate(`groups:events:${groupId}:*`);
+
+    return {
+      ...created,
+      _count: { event_responses: 0 },
+      going_count: 0,
+      my_response: null,
+    };
   }
 
-  async getEvents(groupId: string) {
+  async getEvents(groupId: string, currentUserId?: string) {
+    const cacheKey = `groups:events:${groupId}:${currentUserId || 'anon'}`;
+    const compute = async () => {
     const group = await this.prisma.groups.findUnique({ where: { id: groupId } });
     if (!group) throw new NotFoundException('Group not found');
 
-    return this.prisma.events.findMany({
+    const events = await this.prisma.events.findMany({
       where: { group_id: groupId },
       orderBy: { event_date: 'asc' },
       take: 50,
       include: {
         users: { select: { id: true, first_last_name: true, avatar_url: true } },
-        _count: { select: { event_responses: true } },
+        event_responses: { select: { user_id: true, response: true } },
       },
     });
+
+    return events.map(({ event_responses, ...event }) => {
+      const goingCount = event_responses.filter((r) => r.response === 'going').length;
+      const myResponse = currentUserId
+        ? (event_responses.find((r) => r.user_id === currentUserId)?.response ?? null)
+        : null;
+      return {
+        ...event,
+        _count: { event_responses: event_responses.length },
+        going_count: goingCount,
+        my_response: myResponse,
+      };
+    });
+    };
+    return this.cache ? this.cache.getOrSet(cacheKey, 45, compute) : compute();
   }
 
   async respondToEvent(eventId: string, userId: string, response: string) {
@@ -277,6 +351,10 @@ export class GroupsService {
       },
       update: { response },
     });
+
+    if (event.group_id) {
+      await this.cache?.invalidate(`groups:events:${event.group_id}:*`);
+    }
 
     return { message: `RSVP updated to: ${response}` };
   }

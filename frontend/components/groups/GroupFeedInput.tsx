@@ -4,17 +4,21 @@ import { useState } from 'react';
 import { useGroupStore } from '@/store/useGroupStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '../ui/Avatar';
+import { useToast } from '../ui/Toast';
 import api from '@/lib/axios';
 
 interface GroupFeedInputProps {
   groupId: string;
 }
 
+const POST_MAX = 2000;
+
 export function GroupFeedInput({ groupId }: GroupFeedInputProps) {
   const [content, setContent] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const user = useAuthStore((state) => state.user);
   const { fetchGroupPosts } = useGroupStore();
+  const { toast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,9 +28,11 @@ export function GroupFeedInput({ groupId }: GroupFeedInputProps) {
     try {
       await api.post(`/groups/${groupId}/posts`, { content: content.trim() });
       setContent('');
-      await fetchGroupPosts(groupId);
-    } catch (error) {
-      console.error('Failed to post in group:', error);
+      await fetchGroupPosts(groupId, { force: true });
+      toast('Posted to community', 'success');
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || 'Could not publish community post.';
+      toast(Array.isArray(msg) ? msg[0] : String(msg), 'error');
     } finally {
       setIsLoading(false);
     }
@@ -44,9 +50,10 @@ export function GroupFeedInput({ groupId }: GroupFeedInputProps) {
         />
         <div style={{ flex: 1 }}>
           <textarea
-            placeholder="Share something with this community..."
-            aria-label="Share something with this community"
+            placeholder="Share an update or start a discussion..."
+            aria-label="Share an update with this community"
             value={content}
+            maxLength={POST_MAX}
             onChange={(e) => setContent(e.target.value)}
             rows={2}
             style={{
@@ -54,7 +61,8 @@ export function GroupFeedInput({ groupId }: GroupFeedInputProps) {
               background: 'transparent',
               border: 'none',
               color: 'var(--text-primary)',
-              fontSize: 18,
+              fontSize: 16,
+              lineHeight: 1.48,
               fontFamily: 'inherit',
               resize: 'none',
               outline: 'none',
@@ -64,11 +72,15 @@ export function GroupFeedInput({ groupId }: GroupFeedInputProps) {
           <div
             style={{
               display: 'flex',
-              justifyContent: 'flex-end',
+              alignItems: 'center',
+              justifyContent: 'space-between',
               paddingTop: 10,
               borderTop: '1px solid var(--border)',
             }}
           >
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {content.length > 0 ? `${content.length}/${POST_MAX}` : 'Visible to members'}
+            </span>
             <button
               type="submit"
               disabled={isLoading || !content.trim()}

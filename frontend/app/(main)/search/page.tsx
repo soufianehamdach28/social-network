@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useCallback, useEffect } from 'react';
+import { Suspense, useState, useCallback, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { SmartSearchBox } from '@/components/search/SmartSearchBox';
 import { SearchResults } from '@/components/search/SearchResults';
@@ -10,23 +10,25 @@ function SearchContent() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
   const [query, setQuery] = useState(initialQuery);
+  const queryRef = useRef(initialQuery.trim());
   const { results, isLoading, search } = useSearchStore();
 
   useEffect(() => {
-    if (initialQuery) {
-      setQuery(initialQuery);
-      search(initialQuery);
+    const trimmed = initialQuery.trim();
+    queryRef.current = trimmed;
+    setQuery(trimmed);
+    if (trimmed) {
+      search(trimmed);
     }
   }, [initialQuery, search]);
 
   const handleSearch = useCallback(
     (newQuery: string) => {
       const trimmed = newQuery.trim();
-      setQuery((prev) => {
-        if (prev === trimmed) return prev;
-        search(trimmed);
-        return trimmed;
-      });
+      if (queryRef.current === trimmed) return;
+      queryRef.current = trimmed;
+      setQuery(trimmed);
+      search(trimmed);
     },
     [search],
   );
@@ -37,7 +39,7 @@ function SearchContent() {
         <SmartSearchBox
           onQuerySubmit={handleSearch}
           liveUpdatePage
-          initialValue={initialQuery}
+          initialValue={query}
           placeholder="Search people, posts, communities, #topics"
         />
       </header>

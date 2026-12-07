@@ -95,8 +95,8 @@ export class GroupsController {
 
   @UseGuards(JwtAuthGuard)
   @Get('groups/:id/events')
-  getEvents(@Param('id', ParseUUIDPipe) id: string) {
-    return this.groupsService.getEvents(id);
+  getEvents(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
+    return this.groupsService.getEvents(id, user.id);
   }
 
   @UseGuards(JwtAuthGuard)
