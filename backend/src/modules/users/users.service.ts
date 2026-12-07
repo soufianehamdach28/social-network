@@ -1,10 +1,14 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
+import { CacheService } from '../cache/cache.service';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private cache?: CacheService,
+  ) {}
 
   // Public profile fields (never expose password_hash or email to other users)
   private readonly publicSelect = {
@@ -69,6 +73,9 @@ export class UsersService {
    * GET /users/:id — public profile view (respects blocks, soft-delete, and is_private)
    */
   async getProfile(targetId: string, currentUserId?: string) {
+    const cacheKey = `profile:${targetId}:v:${currentUserId || 'anon'}`;
+
+    const compute = async () => {
     if (currentUserId && (await this.isBlockedBetween(currentUserId, targetId))) {
       throw new NotFoundException('User not found');
     }
@@ -124,9 +131,35 @@ export class UsersService {
       }
     }
 
+    const visibleOriginalPostsWhere: any = {
+      user_id: targetId,
+      repost_of_id: null,
+    };
+    if (!isSelf) {
+      visibleOriginalPostsWhere.OR = isFollowing
+        ? [{ privacy: 'public' }, { privacy: 'friends' }]
+        : [{ privacy: 'public' }];
+    }
+
+    const [originalPostsCount, repostsCount, savedCount] = await Promise.all([
+      this.prisma.posts.count({
+        where: visibleOriginalPostsWhere,
+      }),
+      this.prisma.posts.count({
+        where: { user_id: targetId, repost_of_id: { not: null } },
+      }),
+      isSelf
+        ? this.prisma.saved_posts.count({
+            where: { user_id: targetId },
+          })
+        : Promise.resolve(0),
+    ]);
+
     return {
       ...user,
-      posts_count: user._count.posts,
+      posts_count: originalPostsCount,
+      reposts_count: repostsCount,
+      saved_count: isSelf ? savedCount : undefined,
       following_count: user._count.follows_follows_follower_idTousers,
       followers_count: user._count.follows_follows_following_idTousers,
       is_following: isFollowing,
@@ -134,29 +167,76 @@ export class UsersService {
       follow_request_id: followRequestId,
       _count: undefined,
     };
+    };
+
+    return this.cache ? this.cache.getOrSet(cacheKey, 60, compute) : compute();
   }
 
   /**
    * PATCH /users/me — update own profile
    */
   async updateProfile(userId: string, dto: UpdateProfileDto) {
-    return this.prisma.users.update({
+    const data: Record<string, any> = { ...dto };
+    if (data.avatar_url === '') {
+      data.avatar_url = null;
+    }
+    const updated = await this.prisma.users.update({
       where: { id: userId },
-      data: dto,
+      data,
       select: this.selfSelect,
     });
+    await this.cache?.invalidateMany([
+      `profile:${userId}:*`,
+      `user-posts:${userId}:*`,
+      'feed:*',
+      'discover:*',
+      'search:suggest:*',
+    ]);
+    return updated;
   }
 
   /**
-   * DELETE /users/me — soft-delete own account & revoke all active sessions
+   * POST /users/me/deactivate — temporarily disable account (auto-reactivated on next login)
+   */
+  async deactivateAccount(userId: string) {
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.sessions.deleteMany({ where: { user_id: userId } }),
+      this.prisma.users.update({
+        where: { id: userId },
+        data: { deleted_at: now, deactivated_at: now, is_online: false },
+      }),
+    ]);
+
+    await this.cache?.invalidateMany([
+      `profile:${userId}:*`,
+      `user-posts:${userId}:*`,
+      'feed:*',
+      'discover:*',
+      'search:suggest:*',
+    ]);
+
+    return { message: 'Account temporarily disabled. Sign in again anytime to reactivate.' };
+  }
+
+  /**
+   * DELETE /users/me — permanently delete own account & revoke all active sessions
    */
   async deleteAccount(userId: string) {
     await this.prisma.$transaction([
       this.prisma.sessions.deleteMany({ where: { user_id: userId } }),
       this.prisma.users.update({
         where: { id: userId },
-        data: { deleted_at: new Date(), is_online: false },
+        data: { deleted_at: new Date(), deactivated_at: null, is_online: false },
       }),
+    ]);
+
+    await this.cache?.invalidateMany([
+      `profile:${userId}:*`,
+      `user-posts:${userId}:*`,
+      'feed:*',
+      'discover:*',
+      'search:suggest:*',
     ]);
 
     return { message: 'Account deleted successfully' };
@@ -166,6 +246,8 @@ export class UsersService {
    * GET /users/:id/posts — fetch user posts (respecting blocks, privacy, and is_liked)
    */
   async getUserPosts(targetId: string, currentUserId: string) {
+    const cacheKey = `user-posts:${targetId}:v:${currentUserId}`;
+    const compute = async () => {
     if (await this.isBlockedBetween(currentUserId, targetId)) {
       throw new NotFoundException('User not found');
     }
@@ -215,26 +297,62 @@ export class UsersService {
             avatar_url: true,
           },
         },
+        repost_of: {
+          select: {
+            id: true,
+            user_id: true,
+            content: true,
+            image_url: true,
+            privacy: true,
+            created_at: true,
+            users: {
+              select: {
+                id: true,
+                first_last_name: true,
+                avatar_url: true,
+              },
+            },
+          },
+        },
         _count: {
-          select: { comments: true, likes: true },
+          select: { comments: true, likes: true, reposts: true, post_views: true, saved_posts: true },
         },
       },
     });
 
     const postIds = posts.map((p) => p.id);
-    const likedPosts =
+    const [likedPosts, savedPosts, repostedPosts] =
       postIds.length > 0
-        ? await this.prisma.likes.findMany({
-            where: { user_id: currentUserId, post_id: { in: postIds } },
-            select: { post_id: true },
-          })
-        : [];
+        ? await Promise.all([
+            this.prisma.likes.findMany({
+              where: { user_id: currentUserId, post_id: { in: postIds } },
+              select: { post_id: true },
+            }),
+            this.prisma.saved_posts.findMany({
+              where: { user_id: currentUserId, post_id: { in: postIds } },
+              select: { post_id: true },
+            }),
+            this.prisma.posts.findMany({
+              where: { user_id: currentUserId, repost_of_id: { in: postIds } },
+              select: { repost_of_id: true },
+            }),
+          ])
+        : [[], [], []];
     const likedSet = new Set(likedPosts.map((l) => l.post_id));
+    const savedSet = new Set(savedPosts.map((s) => s.post_id));
+    const repostedSet = new Set(
+      repostedPosts.map((r) => r.repost_of_id).filter((id): id is string => Boolean(id)),
+    );
 
     return posts.map((p) => ({
       ...p,
       is_liked: likedSet.has(p.id),
+      is_saved: savedSet.has(p.id),
+      is_reposted: repostedSet.has(p.id),
     }));
+    };
+
+    return this.cache ? this.cache.getOrSet(cacheKey, 45, compute) : compute();
   }
 
   /**
@@ -264,7 +382,20 @@ export class UsersService {
       if (!isFollowing) throw new ForbiddenException('This account is private');
     }
 
-    const blockedIds = await this.getBlockedIds(currentUserId);
+    const [blockedIds, followingRows, pendingRequests] = await Promise.all([
+      this.getBlockedIds(currentUserId),
+      this.prisma.follows.findMany({
+        where: { follower_id: currentUserId },
+        select: { following_id: true },
+      }),
+      this.prisma.follow_requests.findMany({
+        where: { follower_id: currentUserId, status: 'pending' },
+        select: { id: true, following_id: true },
+      }),
+    ]);
+
+    const followingSet = new Set(followingRows.map((f) => f.following_id));
+    const pendingMap = new Map(pendingRequests.map((r) => [r.following_id, r.id]));
 
     const follows = await this.prisma.follows.findMany({
       where: {
@@ -278,14 +409,31 @@ export class UsersService {
           select: {
             id: true,
             first_last_name: true,
+            bio: true,
             avatar_url: true,
+            is_private: true,
             is_online: true,
           },
         },
       },
     });
 
-    return follows.map((f) => f.users_follows_follower_idTousers);
+    return follows.map((f) => {
+      const u = f.users_follows_follower_idTousers;
+      const follow_status =
+        u.id === currentUserId
+          ? 'self'
+          : followingSet.has(u.id)
+            ? 'following'
+            : pendingMap.has(u.id)
+              ? 'pending'
+              : 'none';
+      return {
+        ...u,
+        follow_status,
+        follow_request_id: pendingMap.get(u.id) || null,
+      };
+    });
   }
 
   /**
@@ -315,7 +463,20 @@ export class UsersService {
       if (!isFollowing) throw new ForbiddenException('This account is private');
     }
 
-    const blockedIds = await this.getBlockedIds(currentUserId);
+    const [blockedIds, followingRows, pendingRequests] = await Promise.all([
+      this.getBlockedIds(currentUserId),
+      this.prisma.follows.findMany({
+        where: { follower_id: currentUserId },
+        select: { following_id: true },
+      }),
+      this.prisma.follow_requests.findMany({
+        where: { follower_id: currentUserId, status: 'pending' },
+        select: { id: true, following_id: true },
+      }),
+    ]);
+
+    const followingSet = new Set(followingRows.map((f) => f.following_id));
+    const pendingMap = new Map(pendingRequests.map((r) => [r.following_id, r.id]));
 
     const follows = await this.prisma.follows.findMany({
       where: {
@@ -329,14 +490,31 @@ export class UsersService {
           select: {
             id: true,
             first_last_name: true,
+            bio: true,
             avatar_url: true,
+            is_private: true,
             is_online: true,
           },
         },
       },
     });
 
-    return follows.map((f) => f.users_follows_following_idTousers);
+    return follows.map((f) => {
+      const u = f.users_follows_following_idTousers;
+      const follow_status =
+        u.id === currentUserId
+          ? 'self'
+          : followingSet.has(u.id)
+            ? 'following'
+            : pendingMap.has(u.id)
+              ? 'pending'
+              : 'none';
+      return {
+        ...u,
+        follow_status,
+        follow_request_id: pendingMap.get(u.id) || null,
+      };
+    });
   }
 
   /**

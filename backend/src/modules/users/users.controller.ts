@@ -1,4 +1,4 @@
-import { Controller, Get, Patch, Delete, Param, Body, UseGuards, NotFoundException, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, UseGuards, NotFoundException, ParseUUIDPipe } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -38,7 +38,16 @@ export class UsersController {
   }
 
   /**
-   * DELETE /users/me — delete own account
+   * POST /users/me/deactivate — temporarily disable account (reactivated automatically on next login)
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post('me/deactivate')
+  deactivateAccount(@CurrentUser() user: JwtUser) {
+    return this.usersService.deactivateAccount(user.id);
+  }
+
+  /**
+   * DELETE /users/me — permanently delete own account
    */
   @UseGuards(JwtAuthGuard)
   @Delete('me')

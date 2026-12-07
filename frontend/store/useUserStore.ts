@@ -12,6 +12,11 @@ export interface UserProfile {
   followersCount: number;
   followingCount: number;
   postsCount: number;
+  repostsCount?: number;
+  savedCount?: number;
+  createdAt?: string;
+  isOnline?: boolean;
+  lastSeen?: string;
 }
 
 export type FollowStatus = 'none' | 'following' | 'pending';
@@ -22,7 +27,7 @@ interface UserState {
   followRequestIds: Record<string, string | null>;
   loadedProfileIds: Record<string, boolean>;
   isLoading: boolean;
-  fetchProfile: (id: string) => Promise<void>;
+  fetchProfile: (id: string, options?: { force?: boolean }) => Promise<void>;
   fetchFollowStatus: (id: string) => Promise<void>;
   hydrateFollowStatuses: (
     items: Array<{ id: string; status?: string; requestId?: string | null }>,
@@ -51,8 +56,16 @@ export const mapApiProfile = (p: Record<string, any>): UserProfile => {
     followersCount: p._count?.followers ?? p.followers_count ?? 0,
     followingCount: p._count?.following ?? p.following_count ?? 0,
     postsCount: p._count?.posts ?? p.posts_count ?? 0,
+    repostsCount: p.reposts_count ?? undefined,
+    savedCount: p.saved_count ?? undefined,
+    createdAt: p.created_at || undefined,
+    isOnline: Boolean(p.is_online),
+    lastSeen: p.last_seen || undefined,
   };
 };
+
+const PROFILE_FRESH_TTL = 30_000;
+const profileFetchedAt: Record<string, number> = {};
 
 export const useUserStore = create<UserState>((set, get) => ({
   profiles: {},
@@ -61,14 +74,21 @@ export const useUserStore = create<UserState>((set, get) => ({
   loadedProfileIds: {},
   isLoading: false,
 
-  fetchProfile: async (id) => {
-    set({ isLoading: true });
+  fetchProfile: async (id, options) => {
+    const now = Date.now();
+    const lastFetched = profileFetchedAt[id] || 0;
+    const hasCached = Boolean(get().profiles[id]);
+    if (!options?.force && hasCached && now - lastFetched < PROFILE_FRESH_TTL) {
+      return;
+    }
+    if (!hasCached) set({ isLoading: true });
     try {
       const { useAuthStore } = await import('./useAuthStore');
       const currentUserId = useAuthStore.getState().user?.id;
 
       const response = await api.get(`/users/${id}`);
       const profile = mapApiProfile(response.data);
+      profileFetchedAt[id] = Date.now();
 
       set((state) => ({
         profiles: { ...state.profiles, [id]: profile },
@@ -210,12 +230,16 @@ export const useUserStore = create<UserState>((set, get) => ({
       };
     }),
 
-  reset: () =>
+  reset: () => {
+    for (const key of Object.keys(profileFetchedAt)) {
+      delete profileFetchedAt[key];
+    }
     set({
       profiles: {},
       followStatuses: {},
       followRequestIds: {},
       loadedProfileIds: {},
       isLoading: false,
-    }),
+    });
+  },
 }));

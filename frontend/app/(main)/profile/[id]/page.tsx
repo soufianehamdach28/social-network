@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUserStore } from '@/store/useUserStore';
 import { usePostStore } from '@/store/usePostStore';
@@ -9,7 +9,11 @@ import { ProfileHeader } from '@/components/profile/ProfileHeader';
 import { PostCard } from '@/components/posts/PostCard';
 import { PostCardSkeleton } from '@/components/skeletons/PostCardSkeleton';
 import { ProfileSkeleton } from '@/components/skeletons/ProfileSkeleton';
-import { Lock, ArrowLeft } from 'lucide-react';
+import { Lock, ArrowLeft, Repeat2, Bookmark, FileText } from 'lucide-react';
+import { EmptyState } from '@/components/ui/PagePrimitives';
+import { cn } from '@/lib/utils';
+
+type ProfileTab = 'posts' | 'reposts' | 'saved';
 
 interface ProfilePageProps {
   params: Promise<{
@@ -22,6 +26,9 @@ export default function ProfilePage({ params }: ProfilePageProps) {
   const profileId = unwrappedParams.id;
   const router = useRouter();
 
+  const [activeTab, setActiveTab] = useState<ProfileTab>('posts');
+  const [savedLoaded, setSavedLoaded] = useState(false);
+
   const currentUser = useAuthStore((state) => state.user);
   const {
     profiles,
@@ -30,7 +37,14 @@ export default function ProfilePage({ params }: ProfilePageProps) {
     fetchProfile,
     isLoading: isUserLoading,
   } = useUserStore();
-  const { profilePosts, isProfilePostsLoading, fetchUserPosts } = usePostStore();
+  const {
+    profilePosts,
+    savedPosts,
+    isProfilePostsLoading,
+    isSavedPostsLoading,
+    fetchUserPosts,
+    fetchSavedPosts,
+  } = usePostStore();
 
   const profile = profiles[profileId];
   const hasLoaded = Boolean(loadedProfileIds[profileId]);
@@ -40,15 +54,49 @@ export default function ProfilePage({ params }: ProfilePageProps) {
     profile?.isPrivate && !isOwnProfile && followStatus !== 'following',
   );
 
+  // Reset active tab when switching between profiles
+  useEffect(() => {
+    setActiveTab('posts');
+  }, [profileId]);
+
+  // Guard: never leave a non-owner on the private Saved tab
+  useEffect(() => {
+    if (!isOwnProfile && activeTab === 'saved') {
+      setActiveTab('posts');
+    }
+  }, [isOwnProfile, activeTab]);
+
   useEffect(() => {
     fetchProfile(profileId);
   }, [profileId, fetchProfile]);
 
+  const hasProfile = Boolean(profile);
+
   useEffect(() => {
-    if (profile && !isPrivateAndLocked) {
+    if (hasProfile && !isPrivateAndLocked) {
       fetchUserPosts(profileId);
     }
-  }, [profileId, profile, isPrivateAndLocked, fetchUserPosts]);
+  }, [profileId, hasProfile, isPrivateAndLocked, fetchUserPosts]);
+
+  useEffect(() => {
+    if (isOwnProfile) {
+      setSavedLoaded(false);
+      void fetchSavedPosts().finally(() => setSavedLoaded(true));
+    }
+  }, [isOwnProfile, fetchSavedPosts]);
+
+  const userPosts = profilePosts[profileId] || [];
+  const originalPosts = useMemo(
+    () => userPosts.filter((p) => !p.repostOfId),
+    [userPosts],
+  );
+  const repostedPosts = useMemo(
+    () => userPosts.filter((p) => Boolean(p.repostOfId)),
+    [userPosts],
+  );
+
+  const totalRepostsBadge = Math.max(repostedPosts.length, profile?.repostsCount || 0);
+  const totalSavedBadge = savedLoaded ? savedPosts.length : (profile?.savedCount || 0);
 
   if ((!hasLoaded || isUserLoading) && !profile) {
     return <ProfileSkeleton />;
@@ -78,12 +126,11 @@ export default function ProfilePage({ params }: ProfilePageProps) {
     );
   }
 
-  const userPosts = profilePosts[profileId] || [];
   const fullName = `${profile.firstName} ${profile.lastName}`.trim();
 
   return (
     <div>
-      {/* Sticky X Profile Bar */}
+      {/* Sticky Profile Bar */}
       <header className="x-sticky-header">
         <div className="x-header-bar" style={{ justifyContent: 'flex-start', gap: 20 }}>
           <button
@@ -105,33 +152,115 @@ export default function ProfilePage({ params }: ProfilePageProps) {
 
       <ProfileHeader profile={profile} />
 
-      {/* X Profile Tab */}
-      <div className="x-tabs">
-        <div className="x-tab x-tab-active">Posts</div>
+      {/* Profile Tabs: Posts | Reposts | Saved (Owner Only) */}
+      <div className="x-tabs" role="tablist" aria-label="Profile sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'posts'}
+          onClick={() => setActiveTab('posts')}
+          className={cn('x-tab', activeTab === 'posts' && 'x-tab-active')}
+        >
+          <span>Posts</span>
+          {!isPrivateAndLocked && originalPosts.length > 0 && (
+            <span style={{ marginLeft: 6, fontSize: 12, opacity: 0.7 }}>
+              {originalPosts.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'reposts'}
+          onClick={() => setActiveTab('reposts')}
+          className={cn('x-tab', activeTab === 'reposts' && 'x-tab-active')}
+          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+        >
+          <Repeat2 size={15} />
+          <span>Reposts</span>
+          {!isPrivateAndLocked && totalRepostsBadge > 0 && (
+            <span style={{ fontSize: 12, opacity: 0.7 }}>{totalRepostsBadge}</span>
+          )}
+        </button>
+
+        {isOwnProfile && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'saved'}
+            onClick={() => setActiveTab('saved')}
+            className={cn('x-tab', activeTab === 'saved' && 'x-tab-active')}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+          >
+            <Lock size={13} />
+            <span>Saved</span>
+            {totalSavedBadge > 0 && (
+              <span style={{ fontSize: 12, opacity: 0.7 }}>{totalSavedBadge}</span>
+            )}
+          </button>
+        )}
       </div>
 
       {isPrivateAndLocked ? (
-        <div style={{ textAlign: 'center', padding: '64px 24px' }}>
+        <EmptyState
+          icon={<Lock size={22} />}
+          title="These posts are protected"
+          description={`Only approved followers can see ${fullName}'s posts. Click Follow to send a request.`}
+        />
+      ) : activeTab === 'saved' && isOwnProfile ? (
+        <div>
           <div
             style={{
-              width: 56,
-              height: 56,
-              borderRadius: '50%',
-              background: 'var(--bg-surface)',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 14px',
+              gap: 8,
+              padding: '10px 16px',
+              borderBottom: '1px solid var(--border)',
+              background: 'var(--bg-surface)',
+              fontSize: 12.5,
+              color: 'var(--text-secondary)',
             }}
           >
-            <Lock size={24} color="var(--text-secondary)" />
+            <Lock size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+            <span>Private — only you can see your saved posts.</span>
           </div>
-          <h3 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 6 }}>
-            These posts are protected
-          </h3>
-          <p style={{ color: 'var(--text-secondary)', margin: '0 auto', maxWidth: 320, fontSize: 14 }}>
-            Only approved followers can see {fullName}&apos;s posts. Click Follow to send a request.
-          </p>
+
+          {isSavedPostsLoading ? (
+            <>
+              <PostCardSkeleton />
+              <PostCardSkeleton />
+            </>
+          ) : savedPosts.length === 0 ? (
+            <EmptyState
+              icon={<Bookmark size={22} />}
+              title="No saved posts yet"
+              description="Bookmark posts you want to revisit later and they'll appear privately here."
+            />
+          ) : (
+            savedPosts.map((post) => <PostCard key={post.id} post={post} />)
+          )}
+        </div>
+      ) : activeTab === 'reposts' ? (
+        <div>
+          {isProfilePostsLoading ? (
+            <>
+              <PostCardSkeleton />
+              <PostCardSkeleton />
+            </>
+          ) : repostedPosts.length === 0 ? (
+            <EmptyState
+              icon={<Repeat2 size={22} />}
+              title="No reposts yet"
+              description={
+                isOwnProfile
+                  ? 'Posts you repost or quote with a caption will appear in this section.'
+                  : `${fullName} hasn't reposted anything yet.`
+              }
+            />
+          ) : (
+            repostedPosts.map((post) => <PostCard key={post.id} post={post} />)
+          )}
         </div>
       ) : (
         <div>
@@ -140,12 +269,18 @@ export default function ProfilePage({ params }: ProfilePageProps) {
               <PostCardSkeleton />
               <PostCardSkeleton />
             </>
-          ) : userPosts.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>
-              No posts yet.
-            </div>
+          ) : originalPosts.length === 0 ? (
+            <EmptyState
+              icon={<FileText size={22} />}
+              title="No posts yet"
+              description={
+                isOwnProfile
+                  ? 'Posts you publish will appear right here on your profile.'
+                  : `${fullName} hasn't shared any posts yet.`
+              }
+            />
           ) : (
-            userPosts.map((post) => <PostCard key={post.id} post={post} />)
+            originalPosts.map((post) => <PostCard key={post.id} post={post} />)
           )}
         </div>
       )}
