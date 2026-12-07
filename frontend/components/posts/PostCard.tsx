@@ -1,16 +1,19 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Post, usePostStore } from '@/store/usePostStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Avatar } from '../ui/Avatar';
-import { Heart, MessageCircle, Bookmark, Trash2, Users, Lock } from 'lucide-react';
+import { Heart, MessageCircle, Bookmark, Trash2, Users, Lock, Share2, Repeat2, Eye } from 'lucide-react';
 import Link from 'next/link';
 import { CommentSection } from './CommentSection';
+import { SharePostModal } from './SharePostModal';
+import { RepostModal } from './RepostModal';
 import { cn, formatRelativeTime } from '@/lib/utils';
 
 interface PostCardProps {
   post: Post;
+  defaultShowComments?: boolean;
 }
 
 function renderContentWithHashtags(text: string) {
@@ -32,16 +35,61 @@ function renderContentWithHashtags(text: string) {
   });
 }
 
-export function PostCard({ post }: PostCardProps) {
-  const [showComments, setShowComments] = useState(false);
+function formatCompactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(n);
+}
+
+export function PostCard({ post, defaultShowComments = false }: PostCardProps) {
+  const [showComments, setShowComments] = useState(defaultShowComments);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [repostOpen, setRepostOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
   const toggleLike = usePostStore((state) => state.toggleLike);
   const toggleSave = usePostStore((state) => state.toggleSave);
   const deletePost = usePostStore((state) => state.deletePost);
+  const recordPostView = usePostStore((state) => state.recordPostView);
   const currentUser = useAuthStore((state) => state.user);
+
+  // Record 1 unique view per user once the post stays >=50% in viewport for 500ms
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || !currentUser?.id || !post.id) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry?.isIntersecting) {
+          if (!timer) {
+            timer = setTimeout(() => {
+              recordPostView(post.id);
+              observer.disconnect();
+            }, 500);
+          }
+        } else if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      },
+      { threshold: 0.5 },
+    );
+
+    observer.observe(el);
+    return () => {
+      if (timer) clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [post.id, currentUser?.id, recordPostView]);
 
   const isOwnPost = Boolean(currentUser?.id && currentUser.id === post.userId);
   const handle = `@${post.userName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'user'}`;
+  const isRepost = Boolean(post.repostOf || post.repostOfId);
+  const originalHandle = post.repostOf
+    ? `@${post.repostOf.userName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'user'}`
+    : '';
 
   const handleDelete = async () => {
     if (isDeleting) return;
@@ -55,7 +103,7 @@ export function PostCard({ post }: PostCardProps) {
   };
 
   return (
-    <article className="x-post">
+    <article ref={cardRef} className="x-post">
       <Link
         href={`/profile/${post.userId}`}
         style={{ flexShrink: 0, textDecoration: 'none', alignSelf: 'flex-start' }}
@@ -64,6 +112,28 @@ export function PostCard({ post }: PostCardProps) {
       </Link>
 
       <div className="x-post-body">
+        {/* Repost Attribution Strip */}
+        {isRepost && (
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+              marginBottom: 4,
+            }}
+          >
+            <Repeat2 size={14} style={{ color: 'var(--success)' }} />
+            <span>
+              {post.content.trim().length > 0
+                ? `${post.userName} reposted`
+                : `Reposted by ${post.userName}`}
+            </span>
+          </div>
+        )}
+
         {/* Inline X Header Row */}
         <div
           style={{
@@ -99,9 +169,13 @@ export function PostCard({ post }: PostCardProps) {
             </Link>
             <span style={{ color: 'var(--text-secondary)', fontSize: 14 }}>{handle}</span>
             <span style={{ color: 'var(--text-secondary)', fontSize: 14 }}>·</span>
-            <span style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
+            <Link
+              href={`/post/${post.id}`}
+              style={{ color: 'var(--text-secondary)', fontSize: 14, textDecoration: 'none' }}
+              title="Open post"
+            >
               {formatRelativeTime(post.createdAt, false)}
-            </span>
+            </Link>
             {post.privacy === 'friends' && (
               <span
                 title="Followers only"
@@ -188,6 +262,113 @@ export function PostCard({ post }: PostCardProps) {
           </div>
         )}
 
+        {/* Embedded Original Post Card for Reposts & Quote-Reposts */}
+        {isRepost && (
+          <div style={{ marginTop: post.content.trim().length > 0 ? 10 : 6 }}>
+            {post.repostOf ? (
+              <Link
+                href={`/post/${post.repostOf.id}`}
+                style={{
+                  display: 'block',
+                  borderRadius: 16,
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--bg-surface)',
+                  padding: '12px 14px',
+                  textDecoration: 'none',
+                  color: 'inherit',
+                  transition: 'border-color 150ms ease',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                    marginBottom: 6,
+                  }}
+                >
+                  <Avatar
+                    size="xs"
+                    name={post.repostOf.userName}
+                    src={post.repostOf.userAvatar}
+                  />
+                  <span
+                    style={{
+                      fontSize: 14,
+                      fontWeight: 700,
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {post.repostOf.userName}
+                  </span>
+                  <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                    {originalHandle}
+                  </span>
+                  <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                    · {formatRelativeTime(post.repostOf.createdAt, false)}
+                  </span>
+                </div>
+
+                {post.repostOf.content.trim().length > 0 && (
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: 14.5,
+                      lineHeight: 1.5,
+                      color: 'var(--text-primary)',
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {post.repostOf.content}
+                  </p>
+                )}
+
+                {post.repostOf.imageUrl && (
+                  <div
+                    style={{
+                      marginTop: post.repostOf.content.trim().length > 0 ? 10 : 4,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      border: '1px solid var(--border)',
+                      background: 'var(--bg-elevated)',
+                      position: 'relative',
+                    }}
+                  >
+                    <img
+                      src={post.repostOf.imageUrl}
+                      alt={`Media by ${post.repostOf.userName}`}
+                      style={{
+                        width: '100%',
+                        maxHeight: 380,
+                        objectFit: 'cover',
+                        display: 'block',
+                      }}
+                    />
+                    {/\.gif(\?|$)/i.test(post.repostOf.imageUrl) && (
+                      <span className="composer-gif-badge">GIF</span>
+                    )}
+                  </div>
+                )}
+              </Link>
+            ) : (
+              <div
+                style={{
+                  borderRadius: 14,
+                  border: '1px dashed var(--border-strong)',
+                  background: 'var(--bg-surface)',
+                  padding: '12px 14px',
+                  fontSize: 13.5,
+                  color: 'var(--text-muted)',
+                }}
+              >
+                Original post is no longer available.
+              </div>
+            )}
+          </div>
+        )}
+
         {/* X Engagement Action Bar */}
         <div className="x-post-actions">
           <button
@@ -200,6 +381,19 @@ export function PostCard({ post }: PostCardProps) {
               <MessageCircle size={18} />
             </span>
             <span>{post.commentsCount > 0 ? post.commentsCount : ''}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setRepostOpen(true)}
+            className={cn('x-action-btn x-action-repost', post.hasReposted && 'active')}
+            aria-label="Repost"
+            title="Repost or quote with caption"
+          >
+            <span className="x-action-icon">
+              <Repeat2 size={18} />
+            </span>
+            <span>{post.repostsCount > 0 ? post.repostsCount : ''}</span>
           </button>
 
           <button
@@ -218,6 +412,18 @@ export function PostCard({ post }: PostCardProps) {
             <span>{post.likesCount > 0 ? post.likesCount : ''}</span>
           </button>
 
+          <span
+            className="x-action-btn"
+            style={{ cursor: 'default' }}
+            title={`${post.viewsCount || 0} unique ${(post.viewsCount || 0) === 1 ? 'view' : 'views'}`}
+            aria-label={`${post.viewsCount || 0} unique views`}
+          >
+            <span className="x-action-icon">
+              <Eye size={17} />
+            </span>
+            <span>{post.viewsCount > 0 ? formatCompactCount(post.viewsCount) : ''}</span>
+          </span>
+
           <button
             type="button"
             onClick={() => toggleSave(post.id, post.hasSaved)}
@@ -227,12 +433,28 @@ export function PostCard({ post }: PostCardProps) {
             <span className="x-action-icon">
               <Bookmark size={18} fill={post.hasSaved ? 'currentColor' : 'none'} />
             </span>
+            <span>{post.savesCount > 0 ? formatCompactCount(post.savesCount) : ''}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            className="x-action-btn x-action-share"
+            aria-label="Share post"
+            title="Share post"
+          >
+            <span className="x-action-icon">
+              <Share2 size={17} />
+            </span>
           </button>
         </div>
 
         {/* Inline Replies Drawer */}
         {showComments && <CommentSection postId={post.id} comments={post.comments || []} />}
       </div>
+
+      <SharePostModal post={post} open={shareOpen} onClose={() => setShareOpen(false)} />
+      <RepostModal post={post} open={repostOpen} onClose={() => setRepostOpen(false)} />
     </article>
   );
 }

@@ -6,6 +6,8 @@ import { JwtUser } from '../../common/interfaces/jwt-user.interface';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { CreateCommentDto } from './dto/create-comment.dto';
+import { RepostPostDto } from './dto/repost-post.dto';
+import { RecordViewsDto } from './dto/record-views.dto';
 
 @Controller('posts')
 export class PostsController {
@@ -42,6 +44,15 @@ export class PostsController {
   @Get('saved/me')
   getSavedPosts(@CurrentUser() user: JwtUser) {
     return this.postsService.getSavedPosts(user.id);
+  }
+
+  /**
+   * POST /posts/views — record unique views for a batch of posts (1 view per user per post)
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post('views')
+  recordViews(@CurrentUser() user: JwtUser, @Body() dto: RecordViewsDto) {
+    return this.postsService.recordViews(dto.post_ids, user.id);
   }
 
   // ─── COMMENTS (static segment before :id) ─────────────
@@ -125,6 +136,32 @@ export class PostsController {
   @Post(':id/comments')
   addComment(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser, @Body() dto: CreateCommentDto) {
     return this.postsService.addComment(id, user.id, dto);
+  }
+
+  // ─── VIEWS ────────────────────────────────────────────
+
+  /**
+   * POST /posts/:id/view — record a unique view for a single post (1 view per user)
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/view')
+  recordView(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
+    return this.postsService.recordView(id, user.id);
+  }
+
+  // ─── REPOSTS ──────────────────────────────────────────
+
+  /**
+   * POST /posts/:id/repost — repost or quote-repost with optional custom caption
+   */
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/repost')
+  repostPost(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: JwtUser,
+    @Body() dto: RepostPostDto,
+  ) {
+    return this.postsService.repost(id, user.id, dto);
   }
 
   // ─── SAVED POSTS (per-post actions) ───────────────────

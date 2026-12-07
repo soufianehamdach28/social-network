@@ -97,14 +97,6 @@ const CURATED_GIFS: GifItem[] = [
     category: 'funny',
   },
   {
-    id: 'funny-3',
-    title: 'Cat Vibing',
-    url: 'https://media.giphy.com/media/jpbnoe3UIa8TU8LM13/giphy.gif',
-    previewUrl: 'https://media.giphy.com/media/jpbnoe3UIa8TU8LM13/200w.gif',
-    tags: 'cat vibing music dance funny cool',
-    category: 'funny',
-  },
-  {
     id: 'coding-1',
     title: 'Fast Coding Mode',
     url: 'https://media.giphy.com/media/13HgwGsXF0aiGY/giphy.gif',
@@ -186,6 +178,7 @@ export function GifPickerModal({ onSelect, onClose, mode = 'modal' }: GifPickerM
   const [remoteGifs, setRemoteGifs] = useState<GifItem[] | null>(null);
   const [isLoadingRemote, setIsLoadingRemote] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
+  const [failedIds, setFailedIds] = useState<Set<string>>(() => new Set());
   const inputRef = useRef<HTMLInputElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
@@ -257,9 +250,11 @@ export function GifPickerModal({ onSelect, onClose, mode = 'modal' }: GifPickerM
   }, [query, giphyKey]);
 
   const displayedGifs = useMemo(() => {
-    if (remoteGifs && remoteGifs.length > 0) return remoteGifs;
+    const source = remoteGifs && remoteGifs.length > 0 ? remoteGifs : CURATED_GIFS;
     const q = query.trim().toLowerCase();
-    return CURATED_GIFS.filter((gif) => {
+    return source.filter((gif) => {
+      if (failedIds.has(gif.id)) return false;
+      if (remoteGifs && remoteGifs.length > 0) return true;
       const matchCat = category === 'all' || gif.category === category;
       if (!q) return matchCat;
       return (
@@ -268,10 +263,9 @@ export function GifPickerModal({ onSelect, onClose, mode = 'modal' }: GifPickerM
         gif.category.toLowerCase().includes(q)
       );
     });
-  }, [query, category, remoteGifs]);
+  }, [query, category, remoteGifs, failedIds]);
 
-  const handleCustomSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCustomSubmit = () => {
     const trimmed = customUrl.trim();
     if (!/^https?:\/\//i.test(trimmed)) return;
     onSelect(trimmed, 'Custom GIF');
@@ -293,6 +287,12 @@ export function GifPickerModal({ onSelect, onClose, mode = 'modal' }: GifPickerM
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
             placeholder={isPopover ? 'Search GIFs...' : 'Search GIFs (happy, coding, coffee, applause...)'}
             aria-label="Search GIFs"
             style={isPopover ? { fontSize: 13 } : undefined}
@@ -364,16 +364,26 @@ export function GifPickerModal({ onSelect, onClose, mode = 'modal' }: GifPickerM
               className="composer-gif-tile"
               title={gif.title}
             >
-              <img src={gif.previewUrl} alt={gif.title} loading="lazy" />
+              <img
+                src={gif.previewUrl}
+                alt={gif.title}
+                loading="lazy"
+                onError={() =>
+                  setFailedIds((prev) => {
+                    const next = new Set(prev);
+                    next.add(gif.id);
+                    return next;
+                  })
+                }
+              />
               <span className="composer-gif-badge">GIF</span>
             </button>
           ))
         )}
       </div>
 
-      {/* Custom GIF URL fallback bar */}
-      <form
-        onSubmit={handleCustomSubmit}
+      {/* Custom GIF URL fallback bar (div instead of form so popover mode never nests inside chat <form>) */}
+      <div
         className="composer-gif-url-bar"
         style={isPopover ? { padding: '7px 10px' } : undefined}
       >
@@ -382,19 +392,27 @@ export function GifPickerModal({ onSelect, onClose, mode = 'modal' }: GifPickerM
           type="url"
           value={customUrl}
           onChange={(e) => setCustomUrl(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.stopPropagation();
+              handleCustomSubmit();
+            }
+          }}
           placeholder="Paste GIF URL (https://...)"
           aria-label="Paste GIF URL"
           style={isPopover ? { fontSize: 12.5, height: 28 } : undefined}
         />
         <button
-          type="submit"
+          type="button"
+          onClick={handleCustomSubmit}
           disabled={!/^https?:\/\//i.test(customUrl.trim())}
           className={`btn btn-cta btn-sm ${!/^https?:\/\//i.test(customUrl.trim()) ? 'btn-disabled' : ''}`}
           style={isPopover ? { height: 28, padding: '0 10px', fontSize: 12 } : undefined}
         >
           Send
         </button>
-      </form>
+      </div>
     </>
   );
 

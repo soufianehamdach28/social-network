@@ -3,12 +3,15 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { CacheService } from '../cache/cache.service';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { CreateCommentDto } from './dto/create-comment.dto';
+import { RepostPostDto } from './dto/repost-post.dto';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 
@@ -18,6 +21,7 @@ export class PostsService {
     private prisma: PrismaService,
     private notifications: NotificationsService,
     @InjectQueue('feed-updates') private feedQueue: Queue,
+    @Optional() private cache?: CacheService,
   ) {}
 
   private readonly postInclude = {
@@ -28,8 +32,25 @@ export class PostsService {
         avatar_url: true,
       },
     },
+    repost_of: {
+      select: {
+        id: true,
+        user_id: true,
+        content: true,
+        image_url: true,
+        privacy: true,
+        created_at: true,
+        users: {
+          select: {
+            id: true,
+            first_last_name: true,
+            avatar_url: true,
+          },
+        },
+      },
+    },
     _count: {
-      select: { comments: true, likes: true },
+      select: { comments: true, likes: true, reposts: true, post_views: true, saved_posts: true },
     },
   };
 
@@ -135,6 +156,13 @@ export class PostsService {
       include: this.postInclude,
     });
 
+    await this.cache?.invalidateMany([
+      'feed:*',
+      'discover:*',
+      `user-posts:${userId}:*`,
+      `profile:${userId}:*`,
+    ]);
+
     await this.feedQueue.add('feed-update', {
       userId,
       action: 'new_post',
@@ -162,35 +190,220 @@ export class PostsService {
     });
 
     const postIds = posts.map((p) => p.id);
-    const likedPosts =
+    const [likedPosts, savedPosts, repostedPosts] =
       postIds.length > 0
-        ? await this.prisma.likes.findMany({
-            where: { user_id: currentUserId, post_id: { in: postIds } },
-            select: { post_id: true },
-          })
-        : [];
+        ? await Promise.all([
+            this.prisma.likes.findMany({
+              where: { user_id: currentUserId, post_id: { in: postIds } },
+              select: { post_id: true },
+            }),
+            this.prisma.saved_posts.findMany({
+              where: { user_id: currentUserId, post_id: { in: postIds } },
+              select: { post_id: true },
+            }),
+            this.prisma.posts.findMany({
+              where: { user_id: currentUserId, repost_of_id: { in: postIds } },
+              select: { repost_of_id: true },
+            }),
+          ])
+        : [[], [], []];
     const likedSet = new Set(likedPosts.map((l) => l.post_id));
+    const savedSet = new Set(savedPosts.map((s) => s.post_id));
+    const repostedSet = new Set(
+      repostedPosts.map((r) => r.repost_of_id).filter((id): id is string => Boolean(id)),
+    );
 
     return posts.map((p) => ({
       ...p,
       is_liked: likedSet.has(p.id),
+      is_saved: savedSet.has(p.id),
+      is_reposted: repostedSet.has(p.id),
     }));
   }
 
   async findOne(postId: string, currentUserId: string) {
     const post = await this.assertCanViewPost(postId, currentUserId);
 
-    const liked = await this.prisma.likes.findUnique({
-      where: {
-        user_id_post_id: {
-          user_id: currentUserId,
-          post_id: postId,
+    const [liked, saved, reposted] = await Promise.all([
+      this.prisma.likes.findUnique({
+        where: {
+          user_id_post_id: {
+            user_id: currentUserId,
+            post_id: postId,
+          },
         },
-      },
-    });
+      }),
+      this.prisma.saved_posts.findUnique({
+        where: {
+          user_id_post_id: {
+            user_id: currentUserId,
+            post_id: postId,
+          },
+        },
+      }),
+      this.prisma.posts.findFirst({
+        where: {
+          user_id: currentUserId,
+          repost_of_id: postId,
+        },
+        select: { id: true },
+      }),
+    ]);
 
     const { is_private: _priv, deleted_at: _del, ...safeUser } = post.users!;
-    return { ...post, users: safeUser, is_liked: !!liked };
+    return {
+      ...post,
+      users: safeUser,
+      is_liked: !!liked,
+      is_saved: !!saved,
+      is_reposted: !!reposted,
+    };
+  }
+
+  /**
+   * POST /posts/:id/repost — Repost or quote-repost any visible post (own, friend's, or public)
+   */
+  async repost(postId: string, userId: string, dto: RepostPostDto) {
+    const target = await this.assertCanViewPost(postId, userId);
+
+    // If reposting a plain captionless repost, unwrap cleanly to its root original post
+    let originalId = target.id;
+    let originalAuthorId = target.user_id;
+    if (target.repost_of_id && !target.content?.trim()) {
+      const root = await this.prisma.posts.findUnique({
+        where: { id: target.repost_of_id },
+        select: { id: true, user_id: true },
+      });
+      if (root) {
+        originalId = root.id;
+        originalAuthorId = root.user_id;
+      }
+    }
+
+    const customCaption = (dto.content || '').trim();
+    const privacy = dto.privacy || 'public';
+
+    const created = await this.prisma.posts.create({
+      data: {
+        user_id: userId,
+        content: customCaption,
+        privacy,
+        repost_of_id: originalId,
+      },
+      include: this.postInclude,
+    });
+
+    if (originalAuthorId && originalAuthorId !== userId) {
+      await this.notifications.send(originalAuthorId, 'repost', originalId, userId);
+    }
+
+    await this.cache?.invalidateMany([
+      'feed:*',
+      'discover:*',
+      `user-posts:${userId}:*`,
+      `profile:${userId}:*`,
+      ...(originalAuthorId ? [`user-posts:${originalAuthorId}:*`] : []),
+    ]);
+
+    await this.feedQueue.add('feed-update', {
+      userId,
+      action: 'new_post',
+    });
+
+    return {
+      ...created,
+      is_liked: false,
+      is_saved: false,
+      is_reposted: false,
+    };
+  }
+
+  /**
+   * POST /posts/:id/view — record 1 unique view per (user, post)
+   */
+  async recordView(postId: string, userId: string) {
+    await this.assertCanViewPost(postId, userId);
+
+    await this.prisma.post_views.createMany({
+      data: [{ user_id: userId, post_id: postId }],
+      skipDuplicates: true,
+    });
+
+    const viewsCount = await this.prisma.post_views.count({
+      where: { post_id: postId },
+    });
+
+    return {
+      post_id: postId,
+      views_count: viewsCount,
+    };
+  }
+
+  /**
+   * POST /posts/views — batch-record unique views (1 view per user per post)
+   */
+  async recordViews(postIds: string[], userId: string) {
+    const uniqueIds = Array.from(new Set(postIds)).slice(0, 50);
+    if (uniqueIds.length === 0) return { views: {} };
+
+    const [blockedIds, following, candidatePosts] = await Promise.all([
+      this.getBlockedIds(userId),
+      this.prisma.follows.findMany({
+        where: { follower_id: userId },
+        select: { following_id: true },
+      }),
+      this.prisma.posts.findMany({
+        where: { id: { in: uniqueIds } },
+        select: {
+          id: true,
+          user_id: true,
+          privacy: true,
+          users: { select: { is_private: true, deleted_at: true } },
+        },
+      }),
+    ]);
+
+    const blockedSet = new Set(blockedIds);
+    const followingSet = new Set(following.map((f) => f.following_id));
+
+    const viewableIds = candidatePosts
+      .filter((p) => {
+        if (!p.users || p.users.deleted_at) return false;
+        if (p.user_id === userId) return true;
+        if (p.user_id && blockedSet.has(p.user_id)) return false;
+        if (p.privacy === 'private') return false;
+        if (
+          (p.privacy === 'friends' || p.users.is_private) &&
+          (!p.user_id || !followingSet.has(p.user_id))
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((p) => p.id);
+
+    if (viewableIds.length > 0) {
+      await this.prisma.post_views.createMany({
+        data: viewableIds.map((postId) => ({ user_id: userId, post_id: postId })),
+        skipDuplicates: true,
+      });
+    }
+
+    const grouped =
+      viewableIds.length > 0
+        ? await this.prisma.post_views.groupBy({
+            by: ['post_id'],
+            where: { post_id: { in: viewableIds } },
+            _count: { user_id: true },
+          })
+        : [];
+
+    const views: Record<string, number> = {};
+    for (const row of grouped) {
+      views[row.post_id] = row._count.user_id;
+    }
+
+    return { views };
   }
 
   async update(postId: string, currentUserId: string, dto: UpdatePostDto) {
@@ -200,11 +413,13 @@ export class PostsService {
       throw new ForbiddenException('You can only edit your own posts');
     }
 
-    return this.prisma.posts.update({
+    const updated = await this.prisma.posts.update({
       where: { id: postId },
       data: dto,
       include: this.postInclude,
     });
+    await this.cache?.invalidateMany(['feed:*', 'discover:*', `user-posts:${currentUserId}:*`]);
+    return updated;
   }
 
   async remove(postId: string, currentUserId: string) {
@@ -215,6 +430,13 @@ export class PostsService {
     }
 
     await this.prisma.posts.delete({ where: { id: postId } });
+
+    await this.cache?.invalidateMany([
+      'feed:*',
+      'discover:*',
+      `user-posts:${currentUserId}:*`,
+      `profile:${currentUserId}:*`,
+    ]);
 
     await this.feedQueue.add('feed-update', {
       userId: currentUserId,
@@ -249,6 +471,12 @@ export class PostsService {
       await this.notifications.send(post.user_id, 'like', postId, userId);
     }
 
+    await this.cache?.invalidateMany([
+      `feed:${userId}:*`,
+      `discover:${userId}:*`,
+      ...(post.user_id ? [`user-posts:${post.user_id}:*`] : []),
+    ]);
+
     await this.feedQueue.add('feed-update', {
       userId,
       action: 'reaction',
@@ -258,7 +486,7 @@ export class PostsService {
   }
 
   async unlikePost(postId: string, userId: string) {
-    await this.assertCanViewPost(postId, userId);
+    const post = await this.assertCanViewPost(postId, userId);
 
     await this.prisma.$transaction(async (tx) => {
       const deleted = await tx.likes.deleteMany({
@@ -273,6 +501,12 @@ export class PostsService {
         `;
       }
     });
+
+    await this.cache?.invalidateMany([
+      `feed:${userId}:*`,
+      `discover:${userId}:*`,
+      ...(post.user_id ? [`user-posts:${post.user_id}:*`] : []),
+    ]);
 
     return { message: 'Post unliked' };
   }
@@ -360,6 +594,12 @@ export class PostsService {
       await this.notifications.send(post.user_id, 'comment', postId, userId);
     }
 
+    await this.cache?.invalidateMany([
+      `feed:${userId}:*`,
+      `discover:${userId}:*`,
+      ...(post.user_id ? [`user-posts:${post.user_id}:*`] : []),
+    ]);
+
     return comment;
   }
 
@@ -402,6 +642,13 @@ export class PostsService {
       update: {},
     });
 
+    await this.cache?.invalidateMany([
+      `feed:${userId}:*`,
+      `discover:${userId}:*`,
+      `profile:${userId}:v:${userId}`,
+      `user-posts:*:v:${userId}`,
+    ]);
+
     return { message: 'Post saved' };
   }
 
@@ -409,6 +656,13 @@ export class PostsService {
     await this.prisma.saved_posts.deleteMany({
       where: { user_id: userId, post_id: postId },
     });
+
+    await this.cache?.invalidateMany([
+      `feed:${userId}:*`,
+      `discover:${userId}:*`,
+      `profile:${userId}:v:${userId}`,
+      `user-posts:*:v:${userId}`,
+    ]);
 
     return { message: 'Post unsaved' };
   }
@@ -446,25 +700,47 @@ export class PostsService {
       },
     });
 
-    return savedPosts
-      .filter((sp) => {
-        const p = sp.posts;
-        if (!p || !p.users || p.users.deleted_at) return false;
-        if (p.user_id === userId) return true;
-        if (blockedSet.has(p.user_id!)) return false;
-        if (p.privacy === 'private') return false;
-        if ((p.privacy === 'friends' || p.users.is_private) && !followingSet.has(p.user_id!)) {
-          return false;
-        }
-        return true;
-      })
-      .map((sp) => {
-        const { is_private: _priv, deleted_at: _del, ...safeUser } = sp.posts.users!;
-        return {
-          saved_at: sp.created_at,
-          ...sp.posts,
-          users: safeUser,
-        };
-      });
+    const visibleSaved = savedPosts.filter((sp) => {
+      const p = sp.posts;
+      if (!p || !p.users || p.users.deleted_at) return false;
+      if (p.user_id === userId) return true;
+      if (blockedSet.has(p.user_id!)) return false;
+      if (p.privacy === 'private') return false;
+      if ((p.privacy === 'friends' || p.users.is_private) && !followingSet.has(p.user_id!)) {
+        return false;
+      }
+      return true;
+    });
+
+    const visibleIds = visibleSaved.map((sp) => sp.posts.id);
+    const [likedPosts, repostedPosts] =
+      visibleIds.length > 0
+        ? await Promise.all([
+            this.prisma.likes.findMany({
+              where: { user_id: userId, post_id: { in: visibleIds } },
+              select: { post_id: true },
+            }),
+            this.prisma.posts.findMany({
+              where: { user_id: userId, repost_of_id: { in: visibleIds } },
+              select: { repost_of_id: true },
+            }),
+          ])
+        : [[], []];
+    const likedSet = new Set(likedPosts.map((l) => l.post_id));
+    const repostedSet = new Set(
+      repostedPosts.map((r) => r.repost_of_id).filter((id): id is string => Boolean(id)),
+    );
+
+    return visibleSaved.map((sp) => {
+      const { is_private: _priv, deleted_at: _del, ...safeUser } = sp.posts.users!;
+      return {
+        saved_at: sp.created_at,
+        ...sp.posts,
+        users: safeUser,
+        is_liked: likedSet.has(sp.posts.id),
+        is_saved: true,
+        is_reposted: repostedSet.has(sp.posts.id),
+      };
+    });
   }
 }
