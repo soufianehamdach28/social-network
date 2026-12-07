@@ -17,18 +17,30 @@ export const metadata: Metadata = {
   title: 'Sayplaza — The Open Public Square',
   description: 'Share ideas, join communities, and chat in real time on Sayplaza.',
   icons: {
-    icon: '/icon.svg',
+    icon: [
+      {
+        url: '/icon-light.svg',
+        media: '(prefers-color-scheme: light)',
+        type: 'image/svg+xml',
+      },
+      {
+        url: '/icon-dark.svg',
+        media: '(prefers-color-scheme: dark)',
+        type: 'image/svg+xml',
+      },
+    ],
     shortcut: '/icon.svg',
-    apple: '/icon.svg',
+    apple: '/icon-light.svg',
   },
 };
 
 const themeInitScript = `
 (function() {
   try {
-    var saved = localStorage.getItem('sayplaza_theme');
-    var theme = (saved === 'light' || saved === 'dark')
-      ? saved
+    localStorage.removeItem('sayplaza_theme');
+    var pref = localStorage.getItem('sayplaza_theme_preference');
+    var theme = (pref === 'light' || pref === 'dark')
+      ? pref
       : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.style.colorScheme = theme;
@@ -44,7 +56,6 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      data-theme="dark"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}

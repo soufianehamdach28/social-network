@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Trash2, Check, Sun, Moon, Shield } from 'lucide-react';
-import { useThemeStore } from '@/store/useThemeStore';
+import { Trash2, Check, Sun, Moon, Monitor, Shield } from 'lucide-react';
+import { useThemeStore, ThemePreference } from '@/store/useThemeStore';
 
 export function CookieControls() {
-  const { theme, toggleTheme } = useThemeStore();
+  const { preference, theme, setPreference } = useThemeStore();
   const [recentCount, setRecentCount] = useState(0);
   const [hasSession, setHasSession] = useState(false);
   const [cleared, setCleared] = useState(false);
@@ -13,7 +13,7 @@ export function CookieControls() {
   const readStorageState = () => {
     if (typeof window === 'undefined') return;
     try {
-      setHasSession(Boolean(localStorage.getItem('token')));
+      setHasSession(Boolean(localStorage.getItem('access_token')));
       const raw = localStorage.getItem('sayplaza_recent_searches');
       const parsed = raw ? JSON.parse(raw) : [];
       setRecentCount(Array.isArray(parsed) ? parsed.length : 0);
@@ -74,7 +74,7 @@ export function CookieControls() {
         >
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
-              <code style={{ fontSize: 13, fontWeight: 700 }}>token</code>
+              <code style={{ fontSize: 13, fontWeight: 700 }}>access_token</code>
               <span
                 style={{
                   fontSize: 11,
@@ -126,7 +126,7 @@ export function CookieControls() {
         >
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
-              <code style={{ fontSize: 13, fontWeight: 700 }}>sayplaza_theme</code>
+              <code style={{ fontSize: 13, fontWeight: 700 }}>sayplaza_theme_preference</code>
               <span
                 style={{
                   fontSize: 11,
@@ -142,13 +142,41 @@ export function CookieControls() {
               </span>
             </div>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              Currently set to <strong style={{ color: 'var(--text-primary)' }}>{theme}</strong> mode.
+              {preference === 'system' ? (
+                <>
+                  Following <strong style={{ color: 'var(--text-primary)' }}>System</strong> (currently{' '}
+                  {theme}).
+                </>
+              ) : (
+                <>
+                  Manually set to <strong style={{ color: 'var(--text-primary)' }}>{preference}</strong>{' '}
+                  mode.
+                </>
+              )}
             </div>
           </div>
-          <button type="button" onClick={toggleTheme} className="btn btn-secondary btn-sm">
-            {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-            <span>Switch to {theme === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {(
+              [
+                { id: 'system', label: 'System', Icon: Monitor },
+                { id: 'light', label: 'Light', Icon: Sun },
+                { id: 'dark', label: 'Dark', Icon: Moon },
+              ] as { id: ThemePreference; label: string; Icon: typeof Monitor }[]
+            ).map(({ id, label, Icon }) => {
+              const active = preference === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setPreference(id)}
+                  className={active ? 'btn btn-cta btn-sm' : 'btn btn-secondary btn-sm'}
+                >
+                  <Icon size={13} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* 3. Recent Searches */}
