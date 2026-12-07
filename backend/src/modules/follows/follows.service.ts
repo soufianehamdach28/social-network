@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { CacheService } from '../cache/cache.service';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 
@@ -10,6 +11,7 @@ export class FollowsService {
     private prisma: PrismaService,
     private notifications: NotificationsService,
     @InjectQueue('feed-updates') private feedQueue: Queue,
+    @Optional() private cache?: CacheService,
   ) {}
 
   async followUser(currentUserId: string, targetUserId: string) {
@@ -70,6 +72,7 @@ export class FollowsService {
       });
 
       await this.notifications.send(targetUserId, 'follow_request', currentUserId, currentUserId);
+      await this.cache?.invalidateMany([`profile:${targetUserId}:v:${currentUserId}`]);
 
       return { message: 'Follow request sent', status: 'pending', request_id: created.id };
     }
@@ -82,6 +85,15 @@ export class FollowsService {
     });
 
     await this.notifications.send(targetUserId, 'follow', currentUserId, currentUserId);
+
+    await this.cache?.invalidateMany([
+      `feed:${currentUserId}:*`,
+      `discover:${currentUserId}:*`,
+      `profile:${currentUserId}:*`,
+      `profile:${targetUserId}:*`,
+      `user-posts:${targetUserId}:v:${currentUserId}`,
+      `search:suggest:${currentUserId}:*`,
+    ]);
 
     await this.feedQueue.add('feed-update', {
       userId: currentUserId,
@@ -103,6 +115,14 @@ export class FollowsService {
     });
 
     if (deletedFollow.count > 0) {
+      await this.cache?.invalidateMany([
+        `feed:${currentUserId}:*`,
+        `discover:${currentUserId}:*`,
+        `profile:${currentUserId}:*`,
+        `profile:${targetUserId}:*`,
+        `user-posts:${targetUserId}:v:${currentUserId}`,
+        `search:suggest:${currentUserId}:*`,
+      ]);
       await this.feedQueue.add('feed-update', {
         userId: currentUserId,
         action: 'unfollow',
@@ -120,6 +140,7 @@ export class FollowsService {
     });
 
     if (cancelledRequest.count > 0) {
+      await this.cache?.invalidateMany([`profile:${targetUserId}:v:${currentUserId}`]);
       return { message: 'Follow request cancelled', status: 'none' };
     }
 

@@ -3,9 +3,11 @@ import {
   NotFoundException,
   ForbiddenException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { CacheService } from '../cache/cache.service';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 
@@ -15,6 +17,7 @@ export class FollowRequestsService {
     private prisma: PrismaService,
     private notifications: NotificationsService,
     @InjectQueue('feed-updates') private feedQueue: Queue,
+    @Optional() private cache?: CacheService,
   ) {}
 
   async getIncoming(currentUserId: string) {
@@ -124,6 +127,15 @@ export class FollowRequestsService {
       currentUserId,
     );
 
+    await this.cache?.invalidateMany([
+      `feed:${request.follower_id!}:*`,
+      `discover:${request.follower_id!}:*`,
+      `profile:${request.follower_id!}:*`,
+      `profile:${currentUserId}:*`,
+      `user-posts:${currentUserId}:v:${request.follower_id!}`,
+      `search:suggest:${request.follower_id!}:*`,
+    ]);
+
     await this.feedQueue.add('feed-update', {
       userId: request.follower_id!,
       action: 'follow',
@@ -149,6 +161,10 @@ export class FollowRequestsService {
       where: { id: requestId },
       data: { status: 'rejected' },
     });
+
+    if (request.follower_id) {
+      await this.cache?.del(`profile:${currentUserId}:v:${request.follower_id}`);
+    }
 
     return { message: 'Follow request declined' };
   }

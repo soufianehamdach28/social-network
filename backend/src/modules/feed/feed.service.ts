@@ -1,9 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
+import { CacheService } from '../cache/cache.service';
 
 @Injectable()
 export class FeedService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private cache?: CacheService,
+  ) {}
 
   private clampLimit(limit: number, fallback = 20, max = 50): number {
     if (!Number.isFinite(limit) || limit < 1) return fallback;
@@ -15,6 +19,9 @@ export class FeedService {
    */
   async getFeed(userId: string, limit = 20, cursor?: string) {
     const safeLimit = this.clampLimit(limit, 20, 50);
+    const cacheKey = `feed:${userId}:${safeLimit}:${cursor || 'first'}`;
+
+    const compute = async () => {
 
     const [following, blocked] = await Promise.all([
       this.prisma.follows.findMany({
@@ -63,8 +70,25 @@ export class FeedService {
             is_online: true,
           },
         },
+        repost_of: {
+          select: {
+            id: true,
+            user_id: true,
+            content: true,
+            image_url: true,
+            privacy: true,
+            created_at: true,
+            users: {
+              select: {
+                id: true,
+                first_last_name: true,
+                avatar_url: true,
+              },
+            },
+          },
+        },
         _count: {
-          select: { comments: true, likes: true },
+          select: { comments: true, likes: true, reposts: true, post_views: true, saved_posts: true },
         },
       },
     });
@@ -75,7 +99,7 @@ export class FeedService {
     const nextCursor = pagePosts.length > 0 ? pagePosts[pagePosts.length - 1].id : null;
 
     const postIds = pagePosts.map((p) => p.id);
-    const [likedPosts, savedPosts] =
+    const [likedPosts, savedPosts, repostedPosts] =
       postIds.length > 0
         ? await Promise.all([
             this.prisma.likes.findMany({
@@ -86,11 +110,18 @@ export class FeedService {
               where: { user_id: userId, post_id: { in: postIds } },
               select: { post_id: true },
             }),
+            this.prisma.posts.findMany({
+              where: { user_id: userId, repost_of_id: { in: postIds } },
+              select: { repost_of_id: true },
+            }),
           ])
-        : [[], []];
+        : [[], [], []];
 
     const likedSet = new Set(likedPosts.map((l) => l.post_id));
     const savedSet = new Set(savedPosts.map((s) => s.post_id));
+    const repostedSet = new Set(
+      repostedPosts.map((r) => r.repost_of_id).filter((id): id is string => Boolean(id)),
+    );
 
     // Rank this chronological window by engagement score: (likes × 2 + comments × 3) / √age_hours
     const now = Date.now();
@@ -98,7 +129,8 @@ export class FeedService {
       .map((post) => {
         const ageHours = Math.max(1, (now - new Date(post.created_at!).getTime()) / 3600000);
         const engagementScore =
-          (post._count.likes * 2 + post._count.comments * 3) / Math.sqrt(ageHours);
+          (post._count.likes * 2 + post._count.comments * 3 + post._count.reposts * 2) /
+          Math.sqrt(ageHours);
 
         return {
           id: post.id,
@@ -106,6 +138,8 @@ export class FeedService {
           content: post.content,
           image_url: post.image_url,
           privacy: post.privacy,
+          repost_of_id: post.repost_of_id,
+          repost_of: post.repost_of,
           likes_count: post.likes_count,
           comments_count: post.comments_count,
           created_at: post.created_at,
@@ -114,10 +148,16 @@ export class FeedService {
           engagement: {
             likes: post._count.likes,
             comments: post._count.comments,
+            reposts: post._count.reposts,
+            saves: post._count.saved_posts,
+            views: post._count.post_views,
             score: Math.round(engagementScore * 100) / 100,
           },
+          views_count: post._count.post_views,
+          saves_count: post._count.saved_posts,
           is_liked: likedSet.has(post.id),
           is_saved: savedSet.has(post.id),
+          is_reposted: repostedSet.has(post.id),
           is_own: post.user_id === userId,
         };
       })
@@ -128,6 +168,9 @@ export class FeedService {
       has_more: hasMore,
       next_cursor: nextCursor,
     };
+    };
+
+    return this.cache ? this.cache.getOrSet(cacheKey, 45, compute) : compute();
   }
 
   /**
@@ -135,6 +178,9 @@ export class FeedService {
    */
   async getDiscover(userId: string, limit = 20) {
     const safeLimit = this.clampLimit(limit, 20, 50);
+    const cacheKey = `discover:${userId}:${safeLimit}`;
+
+    const compute = async () => {
 
     const [following, blocked] = await Promise.all([
       this.prisma.follows.findMany({
@@ -181,21 +227,52 @@ export class FeedService {
             is_online: true,
           },
         },
+        repost_of: {
+          select: {
+            id: true,
+            user_id: true,
+            content: true,
+            image_url: true,
+            privacy: true,
+            created_at: true,
+            users: {
+              select: {
+                id: true,
+                first_last_name: true,
+                avatar_url: true,
+              },
+            },
+          },
+        },
         _count: {
-          select: { comments: true, likes: true },
+          select: { comments: true, likes: true, reposts: true, post_views: true, saved_posts: true },
         },
       },
     });
 
     const postIds = posts.map((p) => p.id);
-    const likedPosts =
+    const [likedPosts, savedPosts, repostedPosts] =
       postIds.length > 0
-        ? await this.prisma.likes.findMany({
-            where: { user_id: userId, post_id: { in: postIds } },
-            select: { post_id: true },
-          })
-        : [];
+        ? await Promise.all([
+            this.prisma.likes.findMany({
+              where: { user_id: userId, post_id: { in: postIds } },
+              select: { post_id: true },
+            }),
+            this.prisma.saved_posts.findMany({
+              where: { user_id: userId, post_id: { in: postIds } },
+              select: { post_id: true },
+            }),
+            this.prisma.posts.findMany({
+              where: { user_id: userId, repost_of_id: { in: postIds } },
+              select: { repost_of_id: true },
+            }),
+          ])
+        : [[], [], []];
     const likedSet = new Set(likedPosts.map((l) => l.post_id));
+    const savedSet = new Set(savedPosts.map((s) => s.post_id));
+    const repostedSet = new Set(
+      repostedPosts.map((r) => r.repost_of_id).filter((id): id is string => Boolean(id)),
+    );
 
     return posts.map((post) => ({
       id: post.id,
@@ -203,6 +280,8 @@ export class FeedService {
       content: post.content,
       image_url: post.image_url,
       privacy: post.privacy,
+      repost_of_id: post.repost_of_id,
+      repost_of: post.repost_of,
       likes_count: post.likes_count,
       comments_count: post.comments_count,
       created_at: post.created_at,
@@ -211,9 +290,19 @@ export class FeedService {
       engagement: {
         likes: post._count.likes,
         comments: post._count.comments,
+        reposts: post._count.reposts,
+        saves: post._count.saved_posts,
+        views: post._count.post_views,
       },
+      views_count: post._count.post_views,
+      saves_count: post._count.saved_posts,
       is_liked: likedSet.has(post.id),
+      is_saved: savedSet.has(post.id),
+      is_reposted: repostedSet.has(post.id),
       is_own: false,
     }));
+    };
+
+    return this.cache ? this.cache.getOrSet(cacheKey, 60, compute) : compute();
   }
 }

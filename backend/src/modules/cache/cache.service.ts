@@ -27,32 +27,71 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     return this.client;
   }
 
-  /** Get a cached value, or run the fetcher and cache the result */
+  private isReady(): boolean {
+    return Boolean(this.client && this.client.status === 'ready');
+  }
+
+  /**
+   * Fail-open read-through cache:
+   * Returns cached JSON if available, otherwise executes `fetcher()`,
+   * stores the result with `ttlSeconds`, and returns it.
+   * Never throws on Redis connectivity errors so API requests always succeed.
+   */
   async getOrSet<T>(key: string, ttlSeconds: number, fetcher: () => Promise<T>): Promise<T> {
-    const cached = await this.client.get(key);
-    if (cached) {
-      return JSON.parse(cached) as T;
+    if (this.isReady()) {
+      try {
+        const cached = await this.client.get(key);
+        if (cached !== null) {
+          return JSON.parse(cached) as T;
+        }
+      } catch (err) {
+        this.logger.warn(`Cache GET failed for "${key}": ${(err as Error).message}`);
+      }
     }
 
     const data = await fetcher();
-    await this.client.setex(key, ttlSeconds, JSON.stringify(data));
+
+    if (this.isReady() && data !== undefined) {
+      try {
+        await this.client.setex(key, ttlSeconds, JSON.stringify(data));
+      } catch (err) {
+        this.logger.warn(`Cache SET failed for "${key}": ${(err as Error).message}`);
+      }
+    }
+
     return data;
   }
 
   /** Get a cached value */
   async get<T>(key: string): Promise<T | null> {
-    const cached = await this.client.get(key);
-    return cached ? (JSON.parse(cached) as T) : null;
+    if (!this.isReady()) return null;
+    try {
+      const cached = await this.client.get(key);
+      return cached ? (JSON.parse(cached) as T) : null;
+    } catch (err) {
+      this.logger.warn(`Cache GET failed for "${key}": ${(err as Error).message}`);
+      return null;
+    }
   }
 
   /** Set a value with TTL */
   async set(key: string, value: unknown, ttlSeconds: number): Promise<void> {
-    await this.client.setex(key, ttlSeconds, JSON.stringify(value));
+    if (!this.isReady()) return;
+    try {
+      await this.client.setex(key, ttlSeconds, JSON.stringify(value));
+    } catch (err) {
+      this.logger.warn(`Cache SET failed for "${key}": ${(err as Error).message}`);
+    }
   }
 
   /** Delete a specific key */
   async del(key: string): Promise<void> {
-    await this.client.del(key);
+    if (!this.isReady()) return;
+    try {
+      await this.client.del(key);
+    } catch (err) {
+      this.logger.warn(`Cache DEL failed for "${key}": ${(err as Error).message}`);
+    }
   }
 
   /**
@@ -63,44 +102,59 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
    * KEYS would stall the event loop at large keyspaces.
    */
   async invalidate(pattern: string): Promise<number> {
-    let cursor = '0';
-    let totalDeleted = 0;
+    if (!this.isReady()) return 0;
+    try {
+      let cursor = '0';
+      let totalDeleted = 0;
 
-    do {
-      // SCAN returns [nextCursor, keys]
-      const [nextCursor, keys] = await this.client.scan(
-        cursor,
-        'MATCH',
-        pattern,
-        'COUNT',
-        100,
-      );
-      cursor = nextCursor;
+      do {
+        const [nextCursor, keys] = await this.client.scan(
+          cursor,
+          'MATCH',
+          pattern,
+          'COUNT',
+          100,
+        );
+        cursor = nextCursor;
 
-      if (keys.length > 0) {
-        await this.client.del(...keys);
-        totalDeleted += keys.length;
-      }
-    } while (cursor !== '0');
+        if (keys.length > 0) {
+          await this.client.del(...keys);
+          totalDeleted += keys.length;
+        }
+      } while (cursor !== '0');
 
-    return totalDeleted;
+      return totalDeleted;
+    } catch (err) {
+      this.logger.warn(`Cache INVALIDATE failed for "${pattern}": ${(err as Error).message}`);
+      return 0;
+    }
+  }
+
+  /** Invalidate multiple key patterns in parallel (fail-open). */
+  async invalidateMany(patterns: string[]): Promise<void> {
+    if (!this.isReady() || patterns.length === 0) return;
+    await Promise.all(patterns.map((pattern) => this.invalidate(pattern)));
   }
 
   // ─── HASH OPERATIONS (for online users, etc.) ─────────
 
   async hset(key: string, field: string, value: string): Promise<void> {
+    if (!this.isReady()) return;
     await this.client.hset(key, field, value);
   }
 
   async hdel(key: string, field: string): Promise<void> {
+    if (!this.isReady()) return;
     await this.client.hdel(key, field);
   }
 
   async hget(key: string, field: string): Promise<string | null> {
+    if (!this.isReady()) return null;
     return this.client.hget(key, field);
   }
 
   async hgetall(key: string): Promise<Record<string, string>> {
+    if (!this.isReady()) return {};
     return this.client.hgetall(key);
   }
 }

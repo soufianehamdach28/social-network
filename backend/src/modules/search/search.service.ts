@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
+import { CacheService } from '../cache/cache.service';
 
 interface SocialContext {
   blockedSet: Set<string>;
@@ -28,7 +29,10 @@ interface TrgmGroupRow {
 
 @Injectable()
 export class SearchService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private cache?: CacheService,
+  ) {}
 
   private normalizeQuery(raw: string): {
     raw: string;
@@ -475,8 +479,21 @@ export class SearchService {
         users: {
           select: { id: true, first_last_name: true, avatar_url: true },
         },
+        repost_of: {
+          select: {
+            id: true,
+            user_id: true,
+            content: true,
+            image_url: true,
+            privacy: true,
+            created_at: true,
+            users: {
+              select: { id: true, first_last_name: true, avatar_url: true },
+            },
+          },
+        },
         _count: {
-          select: { comments: true, likes: true },
+          select: { comments: true, likes: true, reposts: true, post_views: true, saved_posts: true },
         },
       },
     });
@@ -493,7 +510,7 @@ export class SearchService {
       .map((r) => r.post);
 
     const postIds = ranked.map((p) => p.id);
-    const [liked, saved] = await Promise.all([
+    const [liked, saved, reposted] = await Promise.all([
       this.prisma.likes.findMany({
         where: { user_id: currentUserId, post_id: { in: postIds } },
         select: { post_id: true },
@@ -502,15 +519,23 @@ export class SearchService {
         where: { user_id: currentUserId, post_id: { in: postIds } },
         select: { post_id: true },
       }),
+      this.prisma.posts.findMany({
+        where: { user_id: currentUserId, repost_of_id: { in: postIds } },
+        select: { repost_of_id: true },
+      }),
     ]);
 
     const likedSet = new Set(liked.map((l) => l.post_id));
     const savedSet = new Set(saved.map((s) => s.post_id));
+    const repostedSet = new Set(
+      reposted.map((r) => r.repost_of_id).filter((id): id is string => Boolean(id)),
+    );
 
     return ranked.map((p) => ({
       ...p,
       is_liked: likedSet.has(p.id),
       is_saved: savedSet.has(p.id),
+      is_reposted: repostedSet.has(p.id),
     }));
   }
 
@@ -661,6 +686,10 @@ export class SearchService {
    */
   async suggest(query: string, currentUserId: string) {
     const q = this.normalizeQuery(query);
+    const cacheKey = `search:suggest:${currentUserId}:${q.lower || 'empty'}`;
+    const ttl = q.lower ? 30 : 60;
+
+    const compute = async () => {
     const ctx = await this.getSocialContext(currentUserId);
 
     if (!q.lower) {
@@ -727,6 +756,9 @@ export class SearchService {
     ]);
 
     return { users, groups, hashtags };
+    };
+
+    return this.cache ? this.cache.getOrSet(cacheKey, ttl, compute) : compute();
   }
 
   /**
