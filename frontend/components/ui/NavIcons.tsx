@@ -188,6 +188,33 @@ export function ProfileIcon({ size = 23, active = false, className }: NavIconPro
   );
 }
 
+export function SettingsIcon({ size = 23, active = false, className }: NavIconProps) {
+  if (active) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+        <path
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M9.8 2.6a1.5 1.5 0 0 1 1.46-1.1h1.48a1.5 1.5 0 0 1 1.46 1.1l.36 1.42a7.5 7.5 0 0 1 1.56.65l1.28-.76a1.5 1.5 0 0 1 1.83.22l1.04 1.04a1.5 1.5 0 0 1 .22 1.83l-.76 1.28c.26.5.48 1.02.65 1.56l1.42.36a1.5 1.5 0 0 1 1.1 1.46v1.48a1.5 1.5 0 0 1-1.1 1.46l-1.42.36a7.5 7.5 0 0 1-.65 1.56l.76 1.28a1.5 1.5 0 0 1-.22 1.83l-1.04 1.04a1.5 1.5 0 0 1-1.83.22l-1.28-.76a7.5 7.5 0 0 1-1.56.65l-.36 1.42a1.5 1.5 0 0 1-1.46 1.1h-1.48a1.5 1.5 0 0 1-1.46-1.1l-.36-1.42a7.5 7.5 0 0 1-1.56-.65l-1.28.76a1.5 1.5 0 0 1-1.83-.22l-1.04-1.04a1.5 1.5 0 0 1-.22-1.83l.76-1.28a7.5 7.5 0 0 1-.65-1.56l-1.42-.36A1.5 1.5 0 0 1 1.5 12.74v-1.48a1.5 1.5 0 0 1 1.1-1.46l1.42-.36c.17-.54.39-1.06.65-1.56l-.76-1.28a1.5 1.5 0 0 1 .22-1.83l1.04-1.04a1.5 1.5 0 0 1 1.83-.22l1.28.76c.5-.26 1.02-.48 1.56-.65L9.8 2.6ZM12 8.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5Z"
+          fill="currentColor"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="3.1" stroke="currentColor" strokeWidth="1.9" />
+      <path
+        d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function ComposeIcon({ size = 19, className }: { size?: number; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">

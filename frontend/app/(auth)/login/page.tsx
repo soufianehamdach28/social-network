@@ -29,8 +29,13 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginValues) => {
     setFormError(null);
     try {
-      await login(data);
-      toast('Welcome back to Sayplaza!', 'success');
+      const res = await login(data);
+      toast(
+        res?.reactivated
+          ? 'Welcome back! Your account has been reactivated.'
+          : 'Welcome back to Sayplaza!',
+        'success',
+      );
       router.push('/');
     } catch (error: any) {
       const msg =

@@ -10,6 +10,7 @@ import {
   MessagesIcon,
   CommunitiesIcon,
   ProfileIcon,
+  SettingsIcon,
   ComposeIcon,
 } from '../ui/NavIcons';
 import Link from 'next/link';
@@ -97,6 +98,7 @@ export function Sidebar({ compact }: { compact?: boolean }) {
     },
     { href: '/groups', icon: CommunitiesIcon, label: 'Communities' },
     ...(user?.id ? [{ href: `/profile/${user.id}`, icon: ProfileIcon, label: 'Profile' }] : []),
+    { href: '/settings', icon: SettingsIcon, label: 'Settings' },
   ];
 
   return (

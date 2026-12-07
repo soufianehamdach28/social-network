@@ -38,7 +38,7 @@ interface AuthState {
   isLoading: boolean;
   setUser: (user: User | null) => void;
   setLoading: (isLoading: boolean) => void;
-  login: (data: { email: string; password: string }) => Promise<void>;
+  login: (data: { email: string; password: string }) => Promise<{ reactivated?: boolean }>;
   register: (data: {
     email: string;
     password: string;
@@ -58,6 +58,7 @@ const resetAllFeatureStores = async () => {
     { useNotificationStore },
     { useUserStore },
     { useSearchStore },
+    { useE2eeStore },
   ] = await Promise.all([
     import('./useSocketStore'),
     import('./usePostStore'),
@@ -66,6 +67,7 @@ const resetAllFeatureStores = async () => {
     import('./useNotificationStore'),
     import('./useUserStore'),
     import('./useSearchStore'),
+    import('./useE2eeStore'),
   ]);
 
   useSocketStore.getState().disconnect();
@@ -75,6 +77,7 @@ const resetAllFeatureStores = async () => {
   useNotificationStore.getState().reset();
   useUserStore.getState().reset();
   useSearchStore.getState().reset();
+  useE2eeStore.getState().reset();
 };
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -92,12 +95,13 @@ export const useAuthStore = create<AuthState>((set) => ({
       password: data.password,
     });
 
-    const { access_token, user: apiUser } = response.data;
+    const { access_token, user: apiUser, reactivated } = response.data;
     if (access_token && typeof window !== 'undefined') {
       localStorage.setItem('access_token', access_token);
     }
 
     set({ user: mapApiUser(apiUser), isAuthenticated: true, isLoading: false });
+    return { reactivated: Boolean(reactivated) };
   },
 
   register: async (data) => {

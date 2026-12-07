@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { LogOut } from 'lucide-react';
+import { LogOut, Settings } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { BrandMark } from '../ui/BrandMark';
 import { Avatar } from '../ui/Avatar';
@@ -40,6 +40,15 @@ export function MobileTopBar() {
               />
             </Link>
           )}
+
+          <Link
+            href="/settings"
+            className="mobile-icon-btn"
+            aria-label="Settings"
+            title="Settings"
+          >
+            <Settings size={16} />
+          </Link>
 
           <button
             type="button"
