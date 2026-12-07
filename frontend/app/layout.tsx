@@ -16,6 +16,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'Sayplaza — The Open Public Square',
   description: 'Share ideas, join communities, and chat in real time on Sayplaza.',
+  manifest: '/manifest.json',
   icons: {
     icon: [
       {

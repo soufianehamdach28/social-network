@@ -1,8 +1,9 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger, Inject, forwardRef } from '@nestjs/common';
+import { Logger, Inject, Optional, forwardRef } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { PrismaService } from '../../prisma.service';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
+import { PushService } from '../notifications/push.service';
 
 export interface NotificationJobData {
   userId: string;
@@ -17,6 +18,7 @@ const PREF_KEY_MAP: Record<
 > = {
   like: 'likes',
   reaction: 'likes',
+  repost: 'likes',
   comment: 'comments',
   follow: 'follows',
   follow_request: 'follows',
@@ -34,8 +36,88 @@ export class NotificationProcessor extends WorkerHost {
     private prisma: PrismaService,
     @Inject(forwardRef(() => NotificationsGateway))
     private gateway: NotificationsGateway,
+    @Optional()
+    @Inject(forwardRef(() => PushService))
+    private pushService?: PushService,
   ) {
     super();
+  }
+
+  private buildPushCopy(
+    type: string,
+    actorName: string,
+    referenceId?: string | null,
+    actorAvatar?: string | null,
+  ) {
+    const icon = actorAvatar?.trim() || '/icon-192.png';
+    const badge = '/badge-96.png';
+
+    switch (type) {
+      case 'follow':
+        return {
+          title: 'New follower',
+          body: `${actorName} started following you`,
+          url: referenceId ? `/profile/${referenceId}` : '/notifications',
+          tag: `follow-${referenceId || 'new'}`,
+          icon,
+          badge,
+        };
+      case 'follow_request':
+        return {
+          title: 'Follow request',
+          body: `${actorName} requested to follow you`,
+          url: '/notifications',
+          tag: `follow-request-${referenceId || 'new'}`,
+          icon,
+          badge,
+        };
+      case 'follow_accepted':
+        return {
+          title: 'Follow accepted',
+          body: `${actorName} accepted your follow request`,
+          url: referenceId ? `/profile/${referenceId}` : '/notifications',
+          tag: `follow-accepted-${referenceId || 'new'}`,
+          icon,
+          badge,
+        };
+      case 'comment':
+        return {
+          title: 'New reply',
+          body: `${actorName} replied to your post`,
+          url: referenceId ? `/post/${referenceId}` : '/notifications',
+          tag: `comment-${referenceId || 'new'}`,
+          icon,
+          badge,
+        };
+      case 'repost':
+        return {
+          title: 'Repost',
+          body: `${actorName} reposted your post`,
+          url: referenceId ? `/post/${referenceId}` : '/notifications',
+          tag: `repost-${referenceId || 'new'}`,
+          icon,
+          badge,
+        };
+      case 'like':
+      case 'reaction':
+        return {
+          title: 'New like',
+          body: `${actorName} liked your post`,
+          url: referenceId ? `/post/${referenceId}` : '/notifications',
+          tag: `like-${referenceId || 'new'}`,
+          icon,
+          badge,
+        };
+      default:
+        return {
+          title: 'New activity',
+          body: `${actorName} interacted with you`,
+          url: '/notifications',
+          tag: `notif-${type}`,
+          icon,
+          badge,
+        };
+    }
   }
 
   async process(job: Job<NotificationJobData>): Promise<void> {
@@ -99,6 +181,13 @@ export class NotificationProcessor extends WorkerHost {
 
       this.logger.log(`Notification sent: ${type} → user ${userId}`);
       this.gateway.sendToUser(userId, notification);
+
+      if (this.pushService && type !== 'message') {
+        const actorName = notification.actor?.first_last_name || 'Someone';
+        const actorAvatar = notification.actor?.avatar_url || null;
+        const pushCopy = this.buildPushCopy(type, actorName, referenceId, actorAvatar);
+        void this.pushService.sendToUser(userId, pushCopy);
+      }
     } catch (error) {
       this.logger.error(`Failed to process notification job ${job.id}`, error);
       throw error;

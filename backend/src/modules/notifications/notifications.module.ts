@@ -3,6 +3,7 @@ import { AuthModule } from '../auth/auth.module';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
 import { NotificationsGateway } from './notifications.gateway';
+import { PushService } from './push.service';
 import { JobsModule } from '../jobs/jobs.module';
 
 @Module({
@@ -11,7 +12,7 @@ import { JobsModule } from '../jobs/jobs.module';
     forwardRef(() => JobsModule),
   ],
   controllers: [NotificationsController],
-  providers: [NotificationsService, NotificationsGateway],
-  exports: [NotificationsService, NotificationsGateway],
+  providers: [NotificationsService, NotificationsGateway, PushService],
+  exports: [NotificationsService, NotificationsGateway, PushService],
 })
 export class NotificationsModule {}
