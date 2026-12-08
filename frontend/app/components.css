@@ -1932,3 +1932,76 @@
   color: var(--text-secondary);
   margin-left: 2px;
 }
+
+
+/* ── Public Post Guest View (Logged-Out Shared Link Layout) ─── */
+.public-post-shell {
+  min-height: 100dvh;
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+
+.public-post-grid {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1fr;
+  min-height: 100dvh;
+}
+
+.public-post-left {
+  display: none;
+}
+
+.public-post-center {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.public-post-right {
+  display: none;
+}
+
+.public-post-mobile-auth {
+  display: inline-flex;
+}
+
+@media (min-width: 768px) {
+  .public-post-grid {
+    grid-template-columns: 88px minmax(0, 600px);
+    justify-content: center;
+  }
+
+  .public-post-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    padding: 14px 20px 0 0;
+  }
+
+  .public-post-center {
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    margin: 0;
+  }
+}
+
+@media (min-width: 1060px) {
+  .public-post-grid {
+    grid-template-columns: minmax(72px, 210px) minmax(0, 600px) 340px;
+    justify-content: center;
+  }
+
+  .public-post-right {
+    display: block;
+    padding: 16px 16px 32px 26px;
+  }
+
+  .public-post-mobile-auth {
+    display: none;
+  }
+}

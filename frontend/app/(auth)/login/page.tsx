@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, Suspense } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Eye, EyeOff, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
@@ -8,13 +8,22 @@ import { loginSchema, LoginValues } from '@/lib/validations/auth';
 import { Input } from '@/components/ui/Input';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useToast } from '@/components/ui/Toast';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 
-export default function LoginPage() {
+function getSafeNextPath(raw: string | null): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/';
+  return raw;
+}
+
+function LoginFormContent() {
   const { login } = useAuthStore();
   const { toast } = useToast();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = getSafeNextPath(searchParams.get('next'));
+  const registerHref =
+    nextPath !== '/' ? `/register?next=${encodeURIComponent(nextPath)}` : '/register';
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -36,7 +45,7 @@ export default function LoginPage() {
           : 'Welcome back to Sayplaza!',
         'success',
       );
-      router.push('/');
+      router.push(nextPath);
     } catch (error: any) {
       const msg =
         error.response?.data?.message || 'Invalid email or password. Please try again.';
@@ -82,7 +91,7 @@ export default function LoginPage() {
           Sign in
         </span>
         <Link
-          href="/register"
+          href={registerHref}
           role="tab"
           aria-selected={false}
           style={{
@@ -221,7 +230,7 @@ export default function LoginPage() {
           New to Sayplaza?
         </span>
         <Link
-          href="/register"
+          href={registerHref}
           style={{
             fontSize: 13.5,
             fontWeight: 700,
@@ -237,5 +246,13 @@ export default function LoginPage() {
         </Link>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div style={{ padding: 24, color: 'var(--text-secondary)' }}>Loading...</div>}>
+      <LoginFormContent />
+    </Suspense>
   );
 }

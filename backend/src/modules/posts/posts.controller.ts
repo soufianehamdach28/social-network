@@ -72,6 +72,14 @@ export class PostsController {
   // ─── PARAMETERISED ROUTES (must come after all static routes) ───
 
   /**
+   * GET /posts/:id/public — unauthenticated public post view (strictly public posts & public authors only)
+   */
+  @Get(':id/public')
+  findOnePublic(@Param('id', ParseUUIDPipe) id: string) {
+    return this.postsService.findOnePublic(id);
+  }
+
+  /**
    * GET /posts/:id — get single post
    */
   @UseGuards(JwtAuthGuard)

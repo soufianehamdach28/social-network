@@ -261,6 +261,154 @@ export class PostsService {
   }
 
   /**
+   * GET /posts/:id/public — unauthenticated public post preview (for shared links & Open Graph metadata)
+   */
+  async findOnePublic(postId: string) {
+    const cacheKey = `public-post:${postId}`;
+
+    const compute = async () => {
+      const post = await this.prisma.posts.findUnique({
+        where: { id: postId },
+        include: {
+          users: {
+            select: {
+              id: true,
+              first_last_name: true,
+              avatar_url: true,
+              bio: true,
+              is_private: true,
+              is_shadow_banned: true,
+              deleted_at: true,
+            },
+          },
+          repost_of: {
+            select: {
+              id: true,
+              user_id: true,
+              content: true,
+              image_url: true,
+              privacy: true,
+              created_at: true,
+              users: {
+                select: {
+                  id: true,
+                  first_last_name: true,
+                  avatar_url: true,
+                  is_private: true,
+                  is_shadow_banned: true,
+                  deleted_at: true,
+                },
+              },
+            },
+          },
+          _count: {
+            select: {
+              comments: true,
+              likes: true,
+              reposts: true,
+              post_views: true,
+              saved_posts: true,
+            },
+          },
+        },
+      });
+
+      if (!post || !post.users || post.users.deleted_at || post.users.is_shadow_banned) {
+        throw new NotFoundException('Post not found');
+      }
+
+      if (post.privacy !== 'public' || post.users.is_private) {
+        throw new ForbiddenException('Log in to view this post');
+      }
+
+      const safeRepostOf =
+        post.repost_of &&
+        post.repost_of.privacy === 'public' &&
+        post.repost_of.users &&
+        !post.repost_of.users.deleted_at &&
+        !post.repost_of.users.is_private &&
+        !post.repost_of.users.is_shadow_banned
+          ? {
+              id: post.repost_of.id,
+              user_id: post.repost_of.user_id,
+              content: post.repost_of.content,
+              image_url: post.repost_of.image_url,
+              privacy: post.repost_of.privacy,
+              created_at: post.repost_of.created_at,
+              users: {
+                id: post.repost_of.users.id,
+                first_last_name: post.repost_of.users.first_last_name,
+                avatar_url: post.repost_of.users.avatar_url,
+              },
+            }
+          : null;
+
+      const commentsPreview = await this.prisma.comments.findMany({
+        where: {
+          post_id: postId,
+          parent_id: null,
+          users: {
+            deleted_at: null,
+            is_shadow_banned: false,
+          },
+        },
+        orderBy: { created_at: 'asc' },
+        take: 3,
+        include: {
+          users: {
+            select: {
+              id: true,
+              first_last_name: true,
+              avatar_url: true,
+            },
+          },
+        },
+      });
+
+      const totalComments = post._count.comments;
+
+      return {
+        id: post.id,
+        user_id: post.user_id,
+        content: post.content || '',
+        image_url: post.image_url || null,
+        privacy: post.privacy,
+        created_at: post.created_at,
+        repost_of_id: safeRepostOf ? safeRepostOf.id : null,
+        repost_of: safeRepostOf,
+        author: {
+          id: post.users.id,
+          first_last_name: post.users.first_last_name,
+          avatar_url: post.users.avatar_url,
+          bio: post.users.bio,
+        },
+        counts: {
+          likes: post._count.likes,
+          comments: totalComments,
+          reposts: post._count.reposts,
+          saves: post._count.saved_posts,
+          views: post._count.post_views,
+        },
+        comments_preview: commentsPreview.map((c) => ({
+          id: c.id,
+          content: c.content,
+          created_at: c.created_at,
+          author: c.users
+            ? {
+                id: c.users.id,
+                first_last_name: c.users.first_last_name,
+                avatar_url: c.users.avatar_url,
+              }
+            : null,
+        })),
+        has_more_comments: totalComments > commentsPreview.length,
+      };
+    };
+
+    return this.cache ? this.cache.getOrSet(cacheKey, 60, compute) : compute();
+  }
+
+  /**
    * POST /posts/:id/repost — Repost or quote-repost any visible post (own, friend's, or public)
    */
   async repost(postId: string, userId: string, dto: RepostPostDto) {
@@ -418,7 +566,12 @@ export class PostsService {
       data: dto,
       include: this.postInclude,
     });
-    await this.cache?.invalidateMany(['feed:*', 'discover:*', `user-posts:${currentUserId}:*`]);
+    await this.cache?.invalidateMany([
+      'feed:*',
+      'discover:*',
+      `user-posts:${currentUserId}:*`,
+      `public-post:${postId}`,
+    ]);
     return updated;
   }
 
@@ -436,6 +589,7 @@ export class PostsService {
       'discover:*',
       `user-posts:${currentUserId}:*`,
       `profile:${currentUserId}:*`,
+      `public-post:${postId}`,
     ]);
 
     await this.feedQueue.add('feed-update', {
@@ -474,6 +628,7 @@ export class PostsService {
     await this.cache?.invalidateMany([
       `feed:${userId}:*`,
       `discover:${userId}:*`,
+      `public-post:${postId}`,
       ...(post.user_id ? [`user-posts:${post.user_id}:*`] : []),
     ]);
 
@@ -505,6 +660,7 @@ export class PostsService {
     await this.cache?.invalidateMany([
       `feed:${userId}:*`,
       `discover:${userId}:*`,
+      `public-post:${postId}`,
       ...(post.user_id ? [`user-posts:${post.user_id}:*`] : []),
     ]);
 
@@ -597,6 +753,7 @@ export class PostsService {
     await this.cache?.invalidateMany([
       `feed:${userId}:*`,
       `discover:${userId}:*`,
+      `public-post:${postId}`,
       ...(post.user_id ? [`user-posts:${post.user_id}:*`] : []),
     ]);
 
@@ -625,6 +782,10 @@ export class PostsService {
         });
       }
     });
+
+    if (comment.post_id) {
+      await this.cache?.invalidateMany([`public-post:${comment.post_id}`]);
+    }
 
     return { message: 'Comment deleted' };
   }
