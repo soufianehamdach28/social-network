@@ -1,9 +1,50 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+  OnModuleInit,
+  OnModuleDestroy,
+  Logger,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 
 @Injectable()
-export class ChatService {
+export class ChatService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(ChatService.name);
+  private cleanupInterval: ReturnType<typeof setInterval> | null = null;
+
   constructor(private prisma: PrismaService) {}
+
+  onModuleInit() {
+    // Periodically purge expired disappearing messages from PostgreSQL (unref so tests exit cleanly)
+    this.cleanupInterval = setInterval(() => {
+      void this.purgeExpiredMessages();
+    }, 60_000);
+    this.cleanupInterval.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.cleanupInterval) {
+      clearInterval(this.cleanupInterval);
+      this.cleanupInterval = null;
+    }
+  }
+
+  async purgeExpiredMessages(): Promise<number> {
+    try {
+      const result = await this.prisma.messages.deleteMany({
+        where: { expires_at: { lte: new Date() } },
+      });
+      if (result.count > 0) {
+        this.logger.debug(`Purged ${result.count} expired disappearing message(s)`);
+      }
+      return result.count;
+    } catch (err) {
+      this.logger.warn(`Expired message purge skipped: ${(err as Error).message}`);
+      return 0;
+    }
+  }
 
   /**
    * Verify user is a participant of the conversation.
@@ -32,32 +73,56 @@ export class ChatService {
   }
 
   /**
-   * GET /conversations — list all conversations for a user
+   * GET /conversations — list all conversations for a user (excluding blocked 1-on-1 threads)
    */
   async getConversations(userId: string) {
-    const conversations = await this.prisma.conversations.findMany({
-      where: {
-        participants: { some: { user_id: userId } },
-      },
-      orderBy: { updated_at: 'desc' },
-      take: 50,
-      include: {
-        participants: {
-          include: {
-            users: {
-              select: { id: true, first_last_name: true, avatar_url: true, is_online: true, last_seen: true },
+    const now = new Date();
+    const [conversations, blockedRows] = await Promise.all([
+      this.prisma.conversations.findMany({
+        where: {
+          participants: { some: { user_id: userId } },
+        },
+        orderBy: { updated_at: 'desc' },
+        take: 50,
+        include: {
+          participants: {
+            include: {
+              users: {
+                select: { id: true, first_last_name: true, avatar_url: true, is_online: true, last_seen: true },
+              },
             },
           },
+          messages: {
+            where: {
+              OR: [{ expires_at: null }, { expires_at: { gt: now } }],
+            },
+            orderBy: { created_at: 'desc' },
+            take: 1,
+          },
+          _count: { select: { messages: true } },
         },
-        messages: {
-          orderBy: { created_at: 'desc' },
-          take: 1,
+      }),
+      this.prisma.blocked_users.findMany({
+        where: {
+          OR: [{ blocker_id: userId }, { blocked_id: userId }],
         },
-        _count: { select: { messages: true } },
-      },
+        select: { blocker_id: true, blocked_id: true },
+      }),
+    ]);
+
+    const blockedSet = new Set(
+      blockedRows
+        .flatMap((b) => [b.blocker_id, b.blocked_id])
+        .filter((id) => id !== userId),
+    );
+
+    const visibleConversations = conversations.filter((c) => {
+      if (c.is_group) return true;
+      const other = c.participants.find((p) => p.user_id !== userId);
+      return !other || !blockedSet.has(other.user_id);
     });
 
-    const convIds = conversations.map((c) => c.id);
+    const convIds = visibleConversations.map((c) => c.id);
     const unreadRows =
       convIds.length > 0
         ? await this.prisma.messages.groupBy({
@@ -65,17 +130,21 @@ export class ChatService {
             where: {
               conversation_id: { in: convIds },
               sender_id: { not: userId },
-              OR: [{ status: null }, { status: { not: 'seen' } }],
+              AND: [
+                { OR: [{ status: null }, { status: { not: 'seen' } }] },
+                { OR: [{ expires_at: null }, { expires_at: { gt: now } }] },
+              ],
             },
             _count: { id: true },
           })
         : [];
     const unreadMap = new Map(unreadRows.map((r) => [r.conversation_id, r._count.id]));
 
-    return conversations.map((c) => ({
+    return visibleConversations.map((c) => ({
       id: c.id,
       is_group: c.is_group,
       title: c.title,
+      disappearing_after_seconds: c.disappearing_after_seconds ?? null,
       created_at: c.created_at,
       updated_at: c.updated_at,
       message_count: c._count.messages,
@@ -151,6 +220,7 @@ export class ChatService {
           id: existing.id,
           is_group: existing.is_group,
           title: existing.title,
+          disappearing_after_seconds: existing.disappearing_after_seconds ?? null,
           created_at: existing.created_at,
           updated_at: existing.updated_at,
           message_count: existing._count.messages,
@@ -182,26 +252,19 @@ export class ChatService {
         },
       });
 
-      const initialMessage = await tx.messages.create({
-        data: {
-          conversation_id: conversation.id,
-          sender_id: userId,
-          content: isGroup ? 'Group conversation started' : 'Conversation started',
-          status: 'sent',
-        },
-      });
-
-      return { conversation, initialMessage };
+      return { conversation };
     });
 
     return {
       id: created.conversation.id,
       is_group: created.conversation.is_group,
       title: created.conversation.title,
+      disappearing_after_seconds: created.conversation.disappearing_after_seconds ?? null,
       created_at: created.conversation.created_at,
       updated_at: created.conversation.updated_at,
-      message_count: 1,
-      last_message: created.initialMessage,
+      message_count: 0,
+      unread_count: 0,
+      last_message: null,
       participants: created.conversation.participants.map((p) => p.users),
     };
   }
@@ -213,9 +276,13 @@ export class ChatService {
     await this.assertParticipant(conversationId, userId);
 
     const safeLimit = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 100) : 50;
+    const now = new Date();
 
     const messages = await this.prisma.messages.findMany({
-      where: { conversation_id: conversationId },
+      where: {
+        conversation_id: conversationId,
+        OR: [{ expires_at: null }, { expires_at: { gt: now } }],
+      },
       orderBy: { created_at: 'desc' },
       take: safeLimit,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -236,7 +303,7 @@ export class ChatService {
   }
 
   /**
-   * Save a message to the database (participants only; called by both REST and WebSocket)
+   * Save a message to the database (participants only; enforces bidirectional blocks; called by both REST and WebSocket)
    */
   async saveMessage(conversationId: string, senderId: string, content: string) {
     await this.assertParticipant(conversationId, senderId);
@@ -246,6 +313,39 @@ export class ChatService {
       throw new BadRequestException('Message content cannot be empty');
     }
 
+    // Re-verify bidirectional blocks on 1-on-1 conversations & load disappearing timer
+    const conv = await this.prisma.conversations.findUnique({
+      where: { id: conversationId },
+      select: {
+        is_group: true,
+        disappearing_after_seconds: true,
+        participants: { select: { user_id: true } },
+      },
+    });
+    if (conv && !conv.is_group) {
+      const otherIds = conv.participants
+        .map((p) => p.user_id)
+        .filter((id) => id && id !== senderId);
+      if (otherIds.length > 0) {
+        const blocked = await this.prisma.blocked_users.findFirst({
+          where: {
+            OR: [
+              { blocker_id: senderId, blocked_id: { in: otherIds } },
+              { blocker_id: { in: otherIds }, blocked_id: senderId },
+            ],
+          },
+          select: { blocker_id: true },
+        });
+        if (blocked) {
+          throw new ForbiddenException('You cannot send messages in this conversation');
+        }
+      }
+    }
+
+    const ttlSeconds = conv?.disappearing_after_seconds ?? null;
+    const expiresAt =
+      ttlSeconds && ttlSeconds > 0 ? new Date(Date.now() + ttlSeconds * 1000) : null;
+
     const message = await this.prisma.$transaction(async (tx) => {
       const created = await tx.messages.create({
         data: {
@@ -253,6 +353,7 @@ export class ChatService {
           sender_id: senderId,
           content: trimmed,
           status: 'sent',
+          expires_at: expiresAt,
         },
         include: {
           users: {
@@ -331,6 +432,56 @@ export class ChatService {
     return {
       conversation_id: conversationId,
       updated: result.count,
+    };
+  }
+
+  /**
+   * DELETE /conversations/:id/messages/:messageId — unsend/delete own message
+   */
+  async deleteMessage(conversationId: string, messageId: string, userId: string) {
+    await this.assertParticipant(conversationId, userId);
+
+    const existing = await this.prisma.messages.findUnique({
+      where: { id: messageId },
+      select: { id: true, conversation_id: true, sender_id: true },
+    });
+
+    if (!existing || existing.conversation_id !== conversationId) {
+      throw new NotFoundException('Message not found in this conversation');
+    }
+
+    if (existing.sender_id !== userId) {
+      throw new ForbiddenException('You can only unsend your own messages');
+    }
+
+    await this.prisma.messages.delete({ where: { id: messageId } });
+
+    return {
+      message_id: messageId,
+      conversation_id: conversationId,
+    };
+  }
+
+  /**
+   * PATCH /conversations/:id/disappearing — set or disable disappearing messages timer
+   */
+  async setDisappearingTimer(
+    conversationId: string,
+    userId: string,
+    durationSeconds: number | null,
+  ) {
+    await this.assertParticipant(conversationId, userId);
+
+    const normalized = durationSeconds && durationSeconds > 0 ? durationSeconds : null;
+
+    await this.prisma.conversations.update({
+      where: { id: conversationId },
+      data: { disappearing_after_seconds: normalized },
+    });
+
+    return {
+      conversation_id: conversationId,
+      disappearing_after_seconds: normalized,
     };
   }
 }

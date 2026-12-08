@@ -225,6 +225,14 @@ a:hover { color: var(--accent-hover); }
   75%  { transform: scale(0.9); }
   100% { transform: scale(1); }
 }
+@keyframes typingDot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.38; }
+  30%           { transform: translateY(-4px); opacity: 1; }
+}
+@keyframes msgHighlight {
+  0%   { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  100% { background: transparent; }
+}
 
 .animate-fade-in    { animation: fadeIn var(--transition-base) both; }
 .animate-slide-up   { animation: slideUp var(--transition-base) both; }

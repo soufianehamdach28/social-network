@@ -57,7 +57,11 @@ export const useSocketStore = create<SocketState>((set, get) => ({
         id: message.id,
         chatId: message.conversation_id,
         senderId: message.sender_id,
+        senderName: message.users?.first_last_name || undefined,
+        senderAvatar: message.users?.avatar_url || undefined,
         content: message.content,
+        status: message.status === 'seen' || message.status === 'delivered' ? message.status : 'sent',
+        expiresAt: message.expires_at || null,
         createdAt: message.created_at || new Date().toISOString(),
       });
     });
@@ -66,6 +70,48 @@ export const useSocketStore = create<SocketState>((set, get) => ({
       if (!conversationId) return;
       useChatStore.getState().clearUnreadLocal(conversationId);
     });
+
+    chatSocket.on(
+      'messagesSeen',
+      ({ conversationId, readBy }: { conversationId: string; readBy: string }) => {
+        if (!conversationId || !readBy) return;
+        useChatStore.getState().markThreadSeenByOther(conversationId, readBy);
+      },
+    );
+
+    chatSocket.on(
+      'messageRead',
+      ({ readBy }: { messageId?: string; readBy?: string }) => {
+        const activeId = useChatStore.getState().activeChatId;
+        if (activeId && readBy) {
+          useChatStore.getState().markThreadSeenByOther(activeId, readBy);
+        }
+      },
+    );
+
+    chatSocket.on(
+      'messageDeleted',
+      ({ conversationId, messageId }: { conversationId: string; messageId: string }) => {
+        if (!conversationId || !messageId) return;
+        useChatStore.getState().removeMessageLocal(conversationId, messageId);
+      },
+    );
+
+    chatSocket.on(
+      'disappearingUpdated',
+      ({
+        conversationId,
+        disappearingAfterSeconds,
+      }: {
+        conversationId: string;
+        disappearingAfterSeconds: number | null;
+      }) => {
+        if (!conversationId) return;
+        useChatStore
+          .getState()
+          .updateDisappearingLocal(conversationId, disappearingAfterSeconds ?? null);
+      },
+    );
 
     chatSocket.on('userOnline', ({ userId, lastSeen }: { userId: string; lastSeen?: string }) => {
       if (!userId) return;

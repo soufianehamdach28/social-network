@@ -11,14 +11,23 @@ import {
   Smile,
   Image as ImageIcon,
   Loader2,
+  Reply,
+  ChevronUp,
+  Timer,
 } from 'lucide-react';
+import { formatDisappearingShort } from './DisappearingModal';
 import api from '@/lib/axios';
 import { MessagesIcon } from '../ui/NavIcons';
 import { useAuthStore } from '@/store/useAuthStore';
-import { useChatStore } from '@/store/useChatStore';
+import { ChatMessage, useChatStore } from '@/store/useChatStore';
 import { useSocketStore } from '@/store/useSocketStore';
 import { Avatar } from '../ui/Avatar';
-import { MessageBubble, formatMediaMessage, formatChatPreview } from './MessageBubble';
+import {
+  MessageBubble,
+  formatMediaMessage,
+  formatReplyMessage,
+  formatChatPreview,
+} from './MessageBubble';
 import { ChatListSkeleton, ChatSkeleton } from '../skeletons/ChatSkeleton';
 import { EmojiPickerPopover } from '../posts/EmojiPickerPopover';
 import { GifPickerModal } from '../posts/GifPickerModal';
@@ -27,17 +36,24 @@ import { formatRelativeTime, formatLastSeen } from '@/lib/utils';
 
 const MAX_FILE_SIZE = 8 * 1024 * 1024;
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const GROUP_WINDOW_MS = 3 * 60 * 1000;
 
 export function FloatingChatWidget() {
   const currentUser = useAuthStore((state) => state.user);
   const {
     chats,
     messages: allMessages,
+    hasMoreMessages,
+    isLoadingOlder,
     isLoading,
     fetchChats,
     fetchMessages,
+    fetchOlderMessages,
     sendMessage,
+    retryMessage,
+    deleteMessage,
     markAsRead,
+    pruneExpiredMessages,
     setActiveChatId: setStoreActiveChatId,
   } = useChatStore();
   const {
@@ -61,19 +77,33 @@ export function FloatingChatWidget() {
   const [localPreviewUrl, setLocalPreviewUrl] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [hoveredChatId, setHoveredChatId] = useState<string | null>(null);
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const [, setPresenceTick] = useState(0);
   const { toast } = useToast();
 
   useEffect(() => {
     if (!isOpen || !activeChatId) return;
-    const id = setInterval(() => setPresenceTick((t) => t + 1), 30_000);
-    return () => clearInterval(id);
-  }, [isOpen, activeChatId]);
+    const presenceId = setInterval(() => setPresenceTick((t) => t + 1), 30_000);
+    const expiryId = setInterval(() => pruneExpiredMessages(), 10_000);
+    return () => {
+      clearInterval(presenceId);
+      clearInterval(expiryId);
+    };
+  }, [isOpen, activeChatId, pruneExpiredMessages]);
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+  }, [draft]);
 
   useEffect(() => {
     return () => {
@@ -100,7 +130,9 @@ export function FloatingChatWidget() {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (showQuickEmoji) {
+        if (replyingTo) {
+          setReplyingTo(null);
+        } else if (showQuickEmoji) {
           setShowQuickEmoji(false);
         } else {
           setIsOpen(false);
@@ -109,7 +141,7 @@ export function FloatingChatWidget() {
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, showQuickEmoji]);
+  }, [isOpen, showQuickEmoji, replyingTo]);
 
   const activeChat = useMemo(
     () => chats.find((c) => c.id === activeChatId) || null,
@@ -128,6 +160,8 @@ export function FloatingChatWidget() {
   // Fetch messages when thread opens in drawer
   useEffect(() => {
     if (!isOpen || !activeChatId) return;
+    setReplyingTo(null);
+    setHighlightedMsgId(null);
     void fetchMessages(activeChatId).then(() => {
       void markAsRead(activeChatId);
     });
@@ -146,6 +180,8 @@ export function FloatingChatWidget() {
     ? Object.prototype.hasOwnProperty.call(allMessages, activeChatId)
     : false;
   const threadMessages = activeChatId ? allMessages[activeChatId] || [] : [];
+  const hasMore = activeChatId ? Boolean(hasMoreMessages[activeChatId]) : false;
+  const loadingOlder = activeChatId ? Boolean(isLoadingOlder[activeChatId]) : false;
   const activeTypers = activeChatId
     ? (typingUsers[activeChatId] || []).filter((id) => id !== currentUser?.id)
     : [];
@@ -253,12 +289,29 @@ export function FloatingChatWidget() {
 
   const handleSelectGif = async (gifUrl: string) => {
     setShowGifPicker(false);
-    if (!activeChatId || isSending) return;
+    if (!activeChatId || !activeChat || isSending) return;
     setIsSending(true);
+    const activeReply = replyingTo;
+    setReplyingTo(null);
     try {
-      await sendMessage(activeChatId, formatMediaMessage(gifUrl));
-    } catch {
-      toast('Failed to send GIF', 'error');
+      const mediaPayload = formatMediaMessage(gifUrl);
+      const finalPayload = activeReply
+        ? formatReplyMessage(
+            {
+              id: activeReply.id,
+              senderName:
+                activeReply.senderId === currentUser.id
+                  ? 'You'
+                  : activeReply.senderName || activeChat.participant.name,
+              excerpt: formatChatPreview(activeReply.content),
+            },
+            mediaPayload,
+          )
+        : mediaPayload;
+      await sendMessage(activeChatId, finalPayload);
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || 'Failed to send GIF';
+      toast(Array.isArray(msg) ? msg[0] : String(msg), 'error');
     } finally {
       setIsSending(false);
     }
@@ -267,24 +320,69 @@ export function FloatingChatWidget() {
   const canSend =
     (Boolean(draft.trim()) || Boolean(pendingMediaUrl)) && !isSending && !isUploading;
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeChatId || !canSend) return;
-    const payload = pendingMediaUrl
+  const submitCurrentMessage = async () => {
+    if (!activeChatId || !activeChat || !canSend) return;
+    const basePayload = pendingMediaUrl
       ? formatMediaMessage(pendingMediaUrl, draft)
       : draft.trim();
-    setIsSending(true);
+    const activeReply = replyingTo;
+    const payload = activeReply
+      ? formatReplyMessage(
+          {
+            id: activeReply.id,
+            senderName:
+              activeReply.senderId === currentUser.id
+                ? 'You'
+                : activeReply.senderName || activeChat.participant.name,
+            excerpt: formatChatPreview(activeReply.content),
+          },
+          basePayload,
+        )
+      : basePayload;
+
+    setDraft('');
+    setReplyingTo(null);
+    clearPendingMedia();
     setShowQuickEmoji(false);
+    emitTypingStop(activeChatId);
+    setIsSending(true);
     try {
       await sendMessage(activeChatId, payload);
-      setDraft('');
-      clearPendingMedia();
-      emitTypingStop(activeChatId);
-    } catch (err) {
-      console.error('Failed to send message:', err);
-      toast('Failed to send message', 'error');
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || 'Failed to send message';
+      toast(Array.isArray(msg) ? msg[0] : String(msg), 'error');
     } finally {
       setIsSending(false);
+    }
+  };
+
+  const handleSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitCurrentMessage();
+  };
+
+  const handleJumpToMessage = (messageId: string) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const target = container.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(messageId);
+    setTimeout(() => {
+      setHighlightedMsgId((cur) => (cur === messageId ? null : cur));
+    }, 1500);
+  };
+
+  const handleLoadOlder = async () => {
+    if (!activeChatId || loadingOlder || !hasMore) return;
+    const el = scrollContainerRef.current;
+    const prevHeight = el?.scrollHeight || 0;
+    await fetchOlderMessages(activeChatId);
+    if (el) {
+      requestAnimationFrame(() => {
+        const diff = el.scrollHeight - prevHeight;
+        if (diff > 0) el.scrollTop += diff;
+      });
     }
   };
 
@@ -536,7 +634,7 @@ export function FloatingChatWidget() {
                 </div>
 
                 {/* Conversation Rows */}
-                <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 8 }}>
+                <div style={{ flex: 1, overflowY: 'auto', padding: '4px 8px 10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {isLoading && chats.length === 0 ? (
                     <ChatListSkeleton count={5} />
                   ) : filteredChats.length === 0 ? (
@@ -555,8 +653,13 @@ export function FloatingChatWidget() {
                   ) : (
                     filteredChats.map((chat) => {
                       const online =
-                        !chat.isGroup && onlineUserIds.includes(chat.participant.id);
+                        !chat.isGroup &&
+                        (chat.participant.isOnline || onlineUserIds.includes(chat.participant.id));
                       const isHovered = hoveredChatId === chat.id;
+                      const preview = formatChatPreview(chat.lastMessage);
+                      const sentByMe =
+                        chat.lastMessageSenderId === currentUser.id &&
+                        preview !== 'Start a conversation';
                       return (
                         <button
                           key={chat.id}
@@ -569,13 +672,14 @@ export function FloatingChatWidget() {
                             display: 'flex',
                             alignItems: 'center',
                             gap: 12,
-                            padding: '10px 14px',
-                            border: 'none',
-                            background: isHovered ? 'var(--bg-hover-pill)' : 'transparent',
+                            padding: '10px 10px',
+                            borderRadius: 12,
+                            border: isHovered ? '1px solid var(--border)' : '1px solid transparent',
+                            background: isHovered ? 'var(--bg-hover)' : 'transparent',
                             cursor: 'pointer',
                             textAlign: 'left',
                             fontFamily: 'inherit',
-                            transition: 'background 140ms ease',
+                            transition: 'background 140ms ease, border-color 140ms ease',
                           }}
                         >
                           <div style={{ position: 'relative', flexShrink: 0 }}>
@@ -613,7 +717,7 @@ export function FloatingChatWidget() {
                               <span
                                 style={{
                                   fontSize: 14,
-                                  fontWeight: chat.unreadCount > 0 ? 800 : 700,
+                                  fontWeight: chat.unreadCount > 0 ? 700 : 600,
                                   color: 'var(--text-primary)',
                                   whiteSpace: 'nowrap',
                                   overflow: 'hidden',
@@ -625,7 +729,8 @@ export function FloatingChatWidget() {
                               <span
                                 style={{
                                   fontSize: 11.5,
-                                  color: 'var(--text-muted)',
+                                  color: chat.unreadCount > 0 ? 'var(--accent)' : 'var(--text-muted)',
+                                  fontWeight: chat.unreadCount > 0 ? 700 : 400,
                                   flexShrink: 0,
                                 }}
                               >
@@ -655,18 +760,32 @@ export function FloatingChatWidget() {
                                   textOverflow: 'ellipsis',
                                 }}
                               >
-                                {formatChatPreview(chat.lastMessage)}
+                                {sentByMe && (
+                                  <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
+                                    You:{' '}
+                                  </span>
+                                )}
+                                {preview}
                               </span>
                               {chat.unreadCount > 0 && (
                                 <span
                                   style={{
-                                    width: 8,
-                                    height: 8,
-                                    borderRadius: '50%',
+                                    minWidth: 18,
+                                    height: 18,
+                                    padding: '0 5px',
+                                    borderRadius: 999,
                                     background: 'var(--accent)',
+                                    color: '#fff',
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
                                     flexShrink: 0,
                                   }}
-                                />
+                                >
+                                  {chat.unreadCount > 99 ? '99+' : chat.unreadCount}
+                                </span>
                               )}
                             </div>
                           </div>
@@ -779,6 +898,27 @@ export function FloatingChatWidget() {
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                    {activeChat.disappearingAfterSeconds && (
+                      <span
+                        title={`Disappearing messages (${formatDisappearingShort(activeChat.disappearingAfterSeconds)})`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 3,
+                          height: 24,
+                          padding: '0 7px',
+                          borderRadius: 999,
+                          background: 'var(--accent-muted)',
+                          color: 'var(--accent)',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          marginRight: 2,
+                        }}
+                      >
+                        <Timer size={11} />
+                        <span>{formatDisappearingShort(activeChat.disappearingAfterSeconds)}</span>
+                      </span>
+                    )}
                     <Link
                       href={`/messages/t/${encodeURIComponent(activeChat.id)}`}
                       onClick={() => setIsOpen(false)}
@@ -802,6 +942,7 @@ export function FloatingChatWidget() {
 
                 {/* Messages Stream */}
                 <div
+                  ref={scrollContainerRef}
                   style={{
                     flex: 1,
                     overflowY: 'auto',
@@ -810,6 +951,25 @@ export function FloatingChatWidget() {
                     flexDirection: 'column',
                   }}
                 >
+                  {hasLoadedThread && hasMore && (
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
+                      <button
+                        type="button"
+                        disabled={loadingOlder}
+                        onClick={handleLoadOlder}
+                        className="btn btn-secondary btn-sm"
+                        style={{ borderRadius: 999, gap: 5, fontSize: 12 }}
+                      >
+                        {loadingOlder ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <ChevronUp size={13} />
+                        )}
+                        <span>{loadingOlder ? 'Loading...' : 'Older messages'}</span>
+                      </button>
+                    </div>
+                  )}
+
                   {!hasLoadedThread ? (
                     <ChatSkeleton />
                   ) : threadMessages.length === 0 ? (
@@ -825,17 +985,76 @@ export function FloatingChatWidget() {
                       Say hello to <strong style={{ color: 'var(--text-primary)' }}>{activeChat.participant.name}</strong>
                     </div>
                   ) : (
-                    threadMessages.map((msg) => (
-                      <MessageBubble
-                        key={msg.id}
-                        message={msg}
-                        isOwn={msg.senderId === currentUser.id}
-                      />
-                    ))
+                    threadMessages.map((msg, idx) => {
+                      const prev = idx > 0 ? threadMessages[idx - 1] : null;
+                      const next = idx < threadMessages.length - 1 ? threadMessages[idx + 1] : null;
+                      const groupedPrev =
+                        Boolean(prev) &&
+                        prev!.senderId === msg.senderId &&
+                        new Date(msg.createdAt).getTime() - new Date(prev!.createdAt).getTime() <
+                          GROUP_WINDOW_MS;
+                      const groupedNext =
+                        Boolean(next) &&
+                        next!.senderId === msg.senderId &&
+                        new Date(next!.createdAt).getTime() - new Date(msg.createdAt).getTime() <
+                          GROUP_WINDOW_MS;
+
+                      return (
+                        <MessageBubble
+                          key={msg.id}
+                          message={msg}
+                          isOwn={msg.senderId === currentUser.id}
+                          showTimestamp={!groupedNext}
+                          isGroupedWithPrev={groupedPrev}
+                          isGroupedWithNext={groupedNext}
+                          showSenderName={activeChat.isGroup}
+                          isHighlighted={highlightedMsgId === msg.id}
+                          onReply={(m) => {
+                            setReplyingTo(m);
+                            requestAnimationFrame(() => inputRef.current?.focus());
+                          }}
+                          onJumpToMessage={handleJumpToMessage}
+                          onDelete={(id) => {
+                            void deleteMessage(activeChat.id, id).catch(() =>
+                              toast('Could not unsend message', 'error'),
+                            );
+                          }}
+                          onRetry={(m) => {
+                            void retryMessage(activeChat.id, m.id).catch(() =>
+                              toast('Retry failed', 'error'),
+                            );
+                          }}
+                        />
+                      );
+                    })
                   )}
                   {activeTypers.length > 0 && (
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '2px 6px' }}>
-                      Typing...
+                    <div style={{ display: 'flex', alignItems: 'flex-start', marginTop: 4 }}>
+                      <div
+                        aria-label="Typing"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          padding: '9px 12px',
+                          borderRadius: 18,
+                          borderBottomLeftRadius: 5,
+                          background: 'var(--bubble-other-bg)',
+                        }}
+                      >
+                        {[0, 1, 2].map((i) => (
+                          <span
+                            key={i}
+                            style={{
+                              width: 5,
+                              height: 5,
+                              borderRadius: '50%',
+                              background: 'var(--text-muted)',
+                              animation: `typingDot 1.2s ease-in-out ${i * 160}ms infinite`,
+                            }}
+                          />
+                        ))}
+                      </div>
                     </div>
                   )}
                   <div ref={messagesEndRef} />
@@ -854,12 +1073,70 @@ export function FloatingChatWidget() {
                   aria-hidden="true"
                 />
 
+                {/* Replying-to preview bar */}
+                {replyingTo && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '6px 12px',
+                      borderTop: '1px solid var(--border)',
+                      background: 'var(--bg-surface)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 7,
+                        minWidth: 0,
+                        flex: 1,
+                        borderLeft: '2.5px solid var(--accent)',
+                        paddingLeft: 8,
+                      }}
+                    >
+                      <Reply size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                          Replying to{' '}
+                          {replyingTo.senderId === currentUser.id
+                            ? 'yourself'
+                            : replyingTo.senderName || activeChat.participant.name}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: 'var(--text-secondary)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {formatChatPreview(replyingTo.content)}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReplyingTo(null)}
+                      aria-label="Cancel reply"
+                      className="sp-float-icon-btn"
+                      style={{ width: 24, height: 24 }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
+
                 {/* Pending Image Preview */}
                 {activePreview && (
                   <div
                     style={{
                       padding: '8px 12px 0',
-                      borderTop: '1px solid var(--border)',
+                      borderTop: replyingTo ? 'none' : '1px solid var(--border)',
                       background: 'var(--bg-base)',
                       display: 'flex',
                       alignItems: 'center',
@@ -922,11 +1199,11 @@ export function FloatingChatWidget() {
                   </div>
                 )}
 
-                {/* Compact Pill Message Input with Upward Emoji, Image & GIF */}
+                {/* Compact Multi-line Pill Message Input with Upward Emoji, Image & GIF */}
                 <div
                   style={{
                     padding: '10px 12px',
-                    borderTop: activePreview ? 'none' : '1px solid var(--border)',
+                    borderTop: activePreview || replyingTo ? 'none' : '1px solid var(--border)',
                     background: 'var(--bg-base)',
                     flexShrink: 0,
                     position: 'relative',
@@ -936,15 +1213,15 @@ export function FloatingChatWidget() {
                     onSubmit={handleSend}
                     style={{
                       display: 'flex',
-                      alignItems: 'center',
+                      alignItems: 'flex-end',
                       gap: 4,
                       background: 'var(--bg-input)',
                       border: '1px solid var(--border)',
-                      borderRadius: 9999,
-                      padding: '4px 10px 4px 6px',
+                      borderRadius: 20,
+                      padding: '5px 8px 5px 6px',
                     }}
                   >
-                    <div style={{ position: 'relative', display: 'inline-flex' }}>
+                    <div style={{ position: 'relative', display: 'inline-flex', marginBottom: 1 }}>
                       <button
                         type="button"
                         onClick={() => setShowQuickEmoji((v) => !v)}
@@ -977,22 +1254,32 @@ export function FloatingChatWidget() {
                       )}
                     </div>
 
-                    <input
+                    <textarea
                       ref={inputRef}
-                      type="text"
+                      rows={1}
                       value={draft}
                       onChange={(e) => handleDraftChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void submitCurrentMessage();
+                        }
+                      }}
                       placeholder={activePreview ? 'Add caption...' : 'Message...'}
                       aria-label={`Message ${activeChat.participant.name}`}
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        height: 30,
+                        minHeight: 30,
+                        maxHeight: 96,
                         background: 'transparent',
                         border: 'none',
                         outline: 'none',
+                        resize: 'none',
                         color: 'var(--text-primary)',
-                        fontSize: 14,
+                        fontSize: 13.5,
+                        lineHeight: '20px',
+                        padding: '5px 2px',
                         fontFamily: 'inherit',
                       }}
                     />
@@ -1018,12 +1305,13 @@ export function FloatingChatWidget() {
                         justifyContent: 'center',
                         cursor: 'pointer',
                         flexShrink: 0,
+                        marginBottom: 1,
                       }}
                     >
                       <ImageIcon size={17} />
                     </button>
 
-                    <div style={{ position: 'relative', display: 'inline-flex' }}>
+                    <div style={{ position: 'relative', display: 'inline-flex', marginBottom: 1 }}>
                       <button
                         type="button"
                         onClick={() => {
@@ -1064,18 +1352,22 @@ export function FloatingChatWidget() {
                       disabled={!canSend}
                       aria-label="Send message"
                       style={{
-                        background: 'none',
+                        width: 28,
+                        height: 28,
+                        borderRadius: '50%',
                         border: 'none',
                         cursor: canSend ? 'pointer' : 'default',
-                        color: canSend ? 'var(--accent)' : 'var(--text-muted)',
+                        background: canSend ? 'var(--cta-bg)' : 'transparent',
+                        color: canSend ? 'var(--cta-text)' : 'var(--text-muted)',
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        padding: 4,
                         flexShrink: 0,
+                        marginBottom: 1,
+                        transition: 'background 140ms ease, color 140ms ease',
                       }}
                     >
-                      <SendHorizontal size={18} />
+                      <SendHorizontal size={14} />
                     </button>
                   </form>
                 </div>

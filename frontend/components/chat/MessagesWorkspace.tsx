@@ -2,15 +2,19 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, SquarePen, X } from 'lucide-react';
+import { Search, SquarePen, X, ArrowRight, ShieldCheck, KeyRound } from 'lucide-react';
 import api from '@/lib/axios';
 import { useChatStore } from '@/store/useChatStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useE2eeStore } from '@/store/useE2eeStore';
 import { ChatList } from '@/components/chat/ChatList';
 import { ChatWindow } from '@/components/chat/ChatWindow';
+import { EncryptionModal } from '@/components/chat/EncryptionModal';
 import { ChatListSkeleton, ChatSkeleton } from '@/components/skeletons/ChatSkeleton';
+import { FilterPillBar } from '@/components/ui/PagePrimitives';
 import { Modal } from '@/components/ui/Modal';
 import { Avatar } from '@/components/ui/Avatar';
+import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 
 interface SuggestPerson {
@@ -23,8 +27,11 @@ interface MessagesWorkspaceProps {
   activeChatId: string | null;
 }
 
+type InboxFilter = 'all' | 'unread';
+
 export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
   const router = useRouter();
+  const { toast } = useToast();
   const currentUser = useAuthStore((state) => state.user);
   const {
     chats,
@@ -35,12 +42,20 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
     createConversation,
   } = useChatStore();
 
+  const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
   const [filterQuery, setFilterQuery] = useState('');
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [userSuggestions, setUserSuggestions] = useState<SuggestPerson[]>([]);
   const [isSearchingUsers, setIsSearchingUsers] = useState(false);
   const [isStartingChat, setIsStartingChat] = useState(false);
+  const [hoveredPersonId, setHoveredPersonId] = useState<string | null>(null);
+
+  const e2eeStatus = useE2eeStore((s) => s.status);
+  const hasBackup = useE2eeStore((s) => s.hasBackup);
+  const recoveryPromptDismissed = useE2eeStore((s) => s.recoveryPromptDismissed);
+  const dismissRecoveryPrompt = useE2eeStore((s) => s.dismissRecoveryPrompt);
 
   useEffect(() => {
     fetchChats();
@@ -98,15 +113,24 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
     };
   }, [newChatOpen, userSearch, currentUser?.id]);
 
+  const unreadTotal = useMemo(
+    () => chats.filter((c) => c.unreadCount > 0 && c.id !== activeChatId).length,
+    [chats, activeChatId],
+  );
+
   const filteredChats = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
-    if (!q) return chats;
-    return chats.filter(
-      (c) =>
+    return chats.filter((c) => {
+      if (inboxFilter === 'unread' && !(c.unreadCount > 0 && c.id !== activeChatId)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         c.participant.name.toLowerCase().includes(q) ||
-        c.lastMessage.toLowerCase().includes(q),
-    );
-  }, [chats, filterQuery]);
+        c.lastMessage.toLowerCase().includes(q)
+      );
+    });
+  }, [chats, filterQuery, inboxFilter, activeChatId]);
 
   const handleSelectChat = (chatId: string) => {
     if (chatId === activeChatId) return;
@@ -125,8 +149,9 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
       setNewChatOpen(false);
       setUserSearch('');
       router.push(`/messages/t/${encodeURIComponent(convId)}`);
-    } catch (err) {
-      console.error('Failed to start conversation:', err);
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || 'Could not start conversation.';
+      toast(Array.isArray(msg) ? msg[0] : String(msg), 'error');
     } finally {
       setIsStartingChat(false);
     }
@@ -137,21 +162,56 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
       <div className="x-messages-grid">
         {/* Left Pane: DM List (hidden on mobile when a thread is open) */}
         <div className={cn('x-messages-list', activeChatId && 'x-messages-list-hidden')}>
-          <header className="x-sticky-header">
+          <header className="x-sticky-header" style={{ paddingBottom: 10 }}>
             <div className="x-header-bar">
               <h1 className="x-header-title">Messages</h1>
-              <button
-                type="button"
-                onClick={() => setNewChatOpen(true)}
-                className="modal-close"
-                aria-label="New message"
-                title="New message"
-              >
-                <SquarePen size={18} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button
+                  type="button"
+                  onClick={() => setBackupModalOpen(true)}
+                  className="modal-close"
+                  aria-label="Encryption and key backup"
+                  title={
+                    e2eeStatus === 'needs_recovery'
+                      ? 'Unlock encrypted messages'
+                      : hasBackup
+                        ? 'Encryption & key backup active'
+                        : 'Set encryption recovery PIN'
+                  }
+                  style={{ position: 'relative' }}
+                >
+                  {e2eeStatus === 'needs_recovery' ? (
+                    <KeyRound size={17} style={{ color: 'var(--accent)' }} />
+                  ) : (
+                    <ShieldCheck size={18} />
+                  )}
+                  {(e2eeStatus === 'needs_recovery' || (e2eeStatus === 'ready' && !hasBackup)) && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 6,
+                        right: 6,
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: 'var(--accent)',
+                      }}
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewChatOpen(true)}
+                  className="modal-close"
+                  aria-label="New message"
+                  title="New message"
+                >
+                  <SquarePen size={18} />
+                </button>
+              </div>
             </div>
 
-            <div style={{ padding: '0 14px 12px' }}>
+            <div style={{ padding: '0 14px 10px' }}>
               <div className="searchbar" style={{ width: '100%' }}>
                 <Search size={16} className="searchbar-icon" />
                 <input
@@ -175,7 +235,72 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
                 )}
               </div>
             </div>
+
+            <FilterPillBar<InboxFilter>
+              ariaLabel="Message filters"
+              activeId={inboxFilter}
+              onChange={setInboxFilter}
+              padding="0 14px"
+              items={[
+                { id: 'all', label: 'All', count: chats.length },
+                { id: 'unread', label: 'Unread', count: unreadTotal },
+              ]}
+            />
           </header>
+
+          {e2eeStatus === 'needs_recovery' && !recoveryPromptDismissed && (
+            <div
+              style={{
+                margin: '10px 12px 2px',
+                padding: '10px 12px',
+                borderRadius: 12,
+                background: 'var(--accent-muted)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setBackupModalOpen(true)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  color: 'var(--accent)',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  textAlign: 'left',
+                  flex: 1,
+                }}
+              >
+                <KeyRound size={14} style={{ flexShrink: 0 }} />
+                <span>Unlock encrypted history with PIN</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissRecoveryPrompt}
+                aria-label="Dismiss recovery prompt"
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  padding: 2,
+                  display: 'inline-flex',
+                }}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
 
           {isLoading && chats.length === 0 ? (
             <ChatListSkeleton count={7} />
@@ -184,10 +309,38 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
               chats={filteredChats}
               activeChatId={activeChatId}
               onSelectChat={handleSelectChat}
+              emptyTitle={
+                filterQuery
+                  ? 'No matching chats'
+                  : inboxFilter === 'unread'
+                    ? 'All caught up'
+                    : 'No conversations yet'
+              }
               emptyText={
                 filterQuery
-                  ? `No conversations match "${filterQuery}".`
-                  : 'No conversations yet. Click the compose icon to start a chat.'
+                  ? `No conversations matched "${filterQuery}".`
+                  : inboxFilter === 'unread'
+                    ? 'You have no unread messages right now.'
+                    : 'Start a private conversation with anyone on Sayplaza.'
+              }
+              emptyAction={
+                inboxFilter === 'unread' && !filterQuery ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setInboxFilter('all')}
+                  >
+                    View all messages
+                  </button>
+                ) : !filterQuery ? (
+                  <button
+                    type="button"
+                    className="btn btn-cta btn-sm"
+                    onClick={() => setNewChatOpen(true)}
+                  >
+                    New message
+                  </button>
+                ) : undefined
               }
             />
           )}
@@ -234,7 +387,7 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
             />
           </div>
 
-          <div style={{ maxHeight: 300, overflowY: 'auto', margin: '0 -8px' }}>
+          <div style={{ maxHeight: 300, overflowY: 'auto', margin: '0 -6px', padding: '0 6px' }}>
             {isSearchingUsers && userSuggestions.length === 0 ? (
               <ChatListSkeleton count={4} />
             ) : userSuggestions.length === 0 ? (
@@ -253,12 +406,15 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
                 const handle = `@${(person.first_last_name || 'user')
                   .toLowerCase()
                   .replace(/[^a-z0-9]/g, '')}`;
+                const isHovered = hoveredPersonId === person.id;
                 return (
                   <button
                     key={person.id}
                     type="button"
                     disabled={isStartingChat}
                     onClick={() => handleStartConversation(person.id)}
+                    onMouseEnter={() => setHoveredPersonId(person.id)}
+                    onMouseLeave={() => setHoveredPersonId(null)}
                     style={{
                       width: '100%',
                       display: 'flex',
@@ -267,11 +423,12 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
                       padding: '10px 12px',
                       borderRadius: 12,
                       border: 'none',
-                      background: 'transparent',
+                      background: isHovered ? 'var(--bg-hover)' : 'transparent',
                       color: 'var(--text-primary)',
                       textAlign: 'left',
-                      cursor: 'pointer',
+                      cursor: isStartingChat ? 'default' : 'pointer',
                       fontFamily: 'inherit',
+                      transition: 'background 140ms ease',
                     }}
                   >
                     <Avatar
@@ -303,6 +460,15 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
                         {handle}
                       </div>
                     </div>
+                    <ArrowRight
+                      size={15}
+                      style={{
+                        color: isHovered ? 'var(--text-primary)' : 'var(--text-muted)',
+                        opacity: isHovered ? 1 : 0.4,
+                        transition: 'opacity 140ms ease',
+                        flexShrink: 0,
+                      }}
+                    />
                   </button>
                 );
               })
@@ -310,6 +476,12 @@ export function MessagesWorkspace({ activeChatId }: MessagesWorkspaceProps) {
           </div>
         </div>
       </Modal>
+      {/* Encryption Key Backup / Recovery Modal */}
+      <EncryptionModal
+        open={backupModalOpen}
+        onClose={() => setBackupModalOpen(false)}
+        initialView="backup"
+      />
     </>
   );
 }

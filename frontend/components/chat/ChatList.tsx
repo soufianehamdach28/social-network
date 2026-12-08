@@ -1,9 +1,12 @@
 'use client';
 
 import { useState } from 'react';
+import { MessageCircle } from 'lucide-react';
 import { Chat } from '@/store/useChatStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useSocketStore } from '@/store/useSocketStore';
 import { Avatar } from '../ui/Avatar';
+import { EmptyState } from '../ui/PagePrimitives';
 import { formatChatPreview } from './MessageBubble';
 import { formatRelativeTime } from '@/lib/utils';
 
@@ -11,41 +14,54 @@ interface ChatListProps {
   chats: Chat[];
   activeChatId: string | null;
   onSelectChat: (chatId: string) => void;
+  emptyTitle?: string;
   emptyText?: string;
+  emptyAction?: React.ReactNode;
 }
 
 export function ChatList({
   chats,
   activeChatId,
   onSelectChat,
-  emptyText = 'No conversations yet.',
+  emptyTitle = 'No conversations',
+  emptyText = 'Start a new private message to begin chatting.',
+  emptyAction,
 }: ChatListProps) {
+  const currentUserId = useAuthStore((state) => state.user?.id);
   const onlineUserIds = useSocketStore((state) => state.onlineUserIds);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   if (chats.length === 0) {
     return (
-      <div
-        style={{
-          padding: '48px 24px',
-          textAlign: 'center',
-          color: 'var(--text-secondary)',
-          fontSize: 14,
-        }}
-      >
-        {emptyText}
-      </div>
+      <EmptyState
+        icon={<MessageCircle size={22} />}
+        title={emptyTitle}
+        description={emptyText}
+        action={emptyAction}
+      />
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column' }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 3,
+        padding: '8px 10px 24px',
+      }}
+    >
       {chats.map((chat) => {
         const isActive = chat.id === activeChatId;
         const isHovered = hoveredId === chat.id;
+        const hasUnread = chat.unreadCount > 0 && !isActive;
         const isOnline =
           !chat.isGroup &&
           (chat.participant.isOnline || onlineUserIds.includes(chat.participant.id));
+        const preview = formatChatPreview(chat.lastMessage);
+        const sentByMe =
+          Boolean(currentUserId && chat.lastMessageSenderId === currentUserId) &&
+          preview !== 'Start a conversation';
 
         return (
           <button
@@ -58,9 +74,13 @@ export function ChatList({
               display: 'flex',
               alignItems: 'center',
               gap: 12,
-              padding: '13px 16px',
-              border: 'none',
-              borderBottom: '1px solid var(--border)',
+              padding: '11px 12px',
+              borderRadius: 14,
+              border: isActive
+                ? '1px solid var(--border-strong)'
+                : isHovered
+                  ? '1px solid var(--border)'
+                  : '1px solid transparent',
               background: isActive
                 ? 'var(--bg-surface)'
                 : isHovered
@@ -70,28 +90,29 @@ export function ChatList({
               textAlign: 'left',
               width: '100%',
               fontFamily: 'inherit',
-              transition: 'background 140ms ease',
+              transition: 'background 140ms ease, border-color 140ms ease',
               position: 'relative',
             }}
           >
-            {/* Active left accent bar */}
-            {isActive && (
+            {/* Subtle crimson bar for active or unread conversation */}
+            {(isActive || hasUnread) && (
               <span
                 aria-hidden="true"
                 style={{
                   position: 'absolute',
-                  left: 0,
-                  top: 8,
-                  bottom: 8,
+                  left: 3,
+                  top: 12,
+                  bottom: 12,
                   width: 3,
-                  borderRadius: '0 4px 4px 0',
+                  borderRadius: 999,
                   background: 'var(--accent)',
+                  opacity: isActive ? 1 : 0.75,
                 }}
               />
             )}
 
             {/* Avatar + Online Presence Dot */}
-            <div style={{ position: 'relative', flexShrink: 0 }}>
+            <div style={{ position: 'relative', flexShrink: 0, marginLeft: 3 }}>
               <Avatar
                 size="md"
                 name={chat.participant.name}
@@ -125,9 +146,9 @@ export function ChatList({
               >
                 <span
                   style={{
-                    fontWeight: chat.unreadCount > 0 ? 800 : 600,
+                    fontWeight: hasUnread || isActive ? 700 : 600,
                     color: 'var(--text-primary)',
-                    fontSize: 15,
+                    fontSize: 14.5,
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
@@ -138,9 +159,9 @@ export function ChatList({
                 </span>
                 <span
                   style={{
-                    fontSize: 12,
-                    color: chat.unreadCount > 0 ? 'var(--accent)' : 'var(--text-muted)',
-                    fontWeight: chat.unreadCount > 0 ? 600 : 400,
+                    fontSize: 11.5,
+                    color: hasUnread ? 'var(--accent)' : 'var(--text-muted)',
+                    fontWeight: hasUnread ? 700 : 400,
                     flexShrink: 0,
                   }}
                 >
@@ -154,7 +175,7 @@ export function ChatList({
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   gap: 8,
-                  marginTop: 3,
+                  marginTop: 2,
                   minWidth: 0,
                 }}
               >
@@ -163,29 +184,29 @@ export function ChatList({
                     margin: 0,
                     flex: 1,
                     minWidth: 0,
-                    fontSize: 13.5,
-                    color:
-                      chat.unreadCount > 0 && !isActive
-                        ? 'var(--text-primary)'
-                        : 'var(--text-secondary)',
-                    fontWeight: chat.unreadCount > 0 && !isActive ? 600 : 400,
+                    fontSize: 13,
+                    color: hasUnread ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    fontWeight: hasUnread ? 600 : 400,
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                   }}
                 >
-                  {formatChatPreview(chat.lastMessage)}
+                  {sentByMe && (
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>You: </span>
+                  )}
+                  {preview}
                 </p>
-                {chat.unreadCount > 0 && !isActive && (
+                {hasUnread && (
                   <span
                     style={{
                       background: 'var(--accent)',
                       color: '#ffffff',
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: 700,
-                      minWidth: 19,
-                      height: 19,
-                      padding: '0 6px',
+                      minWidth: 18,
+                      height: 18,
+                      padding: '0 5px',
                       borderRadius: 9999,
                       display: 'inline-flex',
                       alignItems: 'center',

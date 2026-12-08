@@ -7,11 +7,12 @@ import {
   MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
-import { Logger } from '@nestjs/common';
+import { Logger, Optional } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ChatService } from './chat.service';
 import { PrismaService } from '../../prisma.service';
+import { PushService } from '../notifications/push.service';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -35,6 +36,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private jwtService: JwtService,
     private chatService: ChatService,
     private prisma: PrismaService,
+    @Optional() private pushService?: PushService,
   ) {}
 
   private extractToken(client: Socket): string | null {
@@ -253,7 +255,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   // ─── HELPERS ──────────────────────────────────────────
 
-  async emitNewMessage(conversationId: string, message: unknown) {
+  async emitNewMessage(conversationId: string, message: any) {
     if (!this.server) return;
     try {
       const participantIds = await this.chatService.getParticipantIds(conversationId);
@@ -262,14 +264,76 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         ...participantIds.map((id) => `user:${id}`),
       ];
       this.server.to(rooms).emit('newMessage', message);
+
+      if (this.pushService && message?.sender_id && typeof message?.content === 'string') {
+        const senderName = message?.users?.first_last_name || 'New message';
+        const senderAvatar = message?.users?.avatar_url || null;
+        void this.pushService.notifyMessageRecipients(
+          conversationId,
+          message.sender_id,
+          senderName,
+          message.content,
+          participantIds,
+          senderAvatar,
+        );
+      }
     } catch {
       this.server.to(`conversation:${conversationId}`).emit('newMessage', message);
     }
   }
 
-  emitConversationRead(userId: string, conversationId: string) {
+  async emitConversationRead(userId: string, conversationId: string) {
     if (!this.server) return;
     this.server.to(`user:${userId}`).emit('conversationRead', { conversationId });
+    try {
+      const participantIds = await this.chatService.getParticipantIds(conversationId);
+      const rooms = [
+        `conversation:${conversationId}`,
+        ...participantIds.filter((id) => id !== userId).map((id) => `user:${id}`),
+      ];
+      this.server.to(rooms).emit('messagesSeen', { conversationId, readBy: userId });
+    } catch {
+      this.server.to(`conversation:${conversationId}`).emit('messagesSeen', {
+        conversationId,
+        readBy: userId,
+      });
+    }
+  }
+
+  async emitMessageDeleted(conversationId: string, messageId: string) {
+    if (!this.server) return;
+    try {
+      const participantIds = await this.chatService.getParticipantIds(conversationId);
+      const rooms = [
+        `conversation:${conversationId}`,
+        ...participantIds.map((id) => `user:${id}`),
+      ];
+      this.server.to(rooms).emit('messageDeleted', { conversationId, messageId });
+    } catch {
+      this.server.to(`conversation:${conversationId}`).emit('messageDeleted', {
+        conversationId,
+        messageId,
+      });
+    }
+  }
+
+  async emitDisappearingUpdated(
+    conversationId: string,
+    disappearingAfterSeconds: number | null,
+    updatedBy: string,
+  ) {
+    if (!this.server) return;
+    const payload = { conversationId, disappearingAfterSeconds, updatedBy };
+    try {
+      const participantIds = await this.chatService.getParticipantIds(conversationId);
+      const rooms = [
+        `conversation:${conversationId}`,
+        ...participantIds.map((id) => `user:${id}`),
+      ];
+      this.server.to(rooms).emit('disappearingUpdated', payload);
+    } catch {
+      this.server.to(`conversation:${conversationId}`).emit('disappearingUpdated', payload);
+    }
   }
 
   getOnlineUsers(): string[] {
