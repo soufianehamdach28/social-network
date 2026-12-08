@@ -24,6 +24,7 @@ model users {
   is_online                                           Boolean?                    @default(false)
   is_shadow_banned                                    Boolean?                    @default(false)
   last_seen                                           DateTime?                   @default(now()) @db.Timestamp(6)
+  deactivated_at                                      DateTime?                   @db.Timestamp(6)
   deleted_at                                          DateTime?                   @db.Timestamp(6)
   created_at                                          DateTime?                   @default(now()) @db.Timestamp(6)
 
@@ -51,6 +52,9 @@ model users {
   notifications_sent                                  notifications[]             @relation("notifications_actor")
   notification_preferences                            notification_preferences?
   posts                                               posts[]
+  post_views                                          post_views[]
+  push_subscriptions                                  push_subscriptions[]
+  encryption_key                                      user_encryption_keys?
   saved_posts                                         saved_posts[]
   sessions                                            sessions[]
   stories                                             stories[]
@@ -128,6 +132,7 @@ model posts {
   content         String?
   image_url       String?
   privacy         String?         @default("public") @db.VarChar(50)
+  repost_of_id    String?         @db.Uuid
   likes_count     Int?            @default(0)
   comments_count  Int?            @default(0)
   reactions_count Json?           @default("{}")
@@ -136,11 +141,26 @@ model posts {
   likes           likes[]
   reactions       reactions[]
   users           users?          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  repost_of       posts?          @relation("PostReposts", fields: [repost_of_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  reposts         posts[]         @relation("PostReposts")
   saved_posts     saved_posts[]
+  post_views      post_views[]
   post_hashtags   post_hashtags[]
 
   @@index([user_id, created_at(sort: Desc)], name: "idx_posts_user_created")
   @@index([privacy, created_at(sort: Desc)], name: "idx_posts_privacy_created")
+  @@index([repost_of_id], name: "idx_posts_repost_of")
+}
+
+model post_views {
+  user_id    String    @db.Uuid
+  post_id    String    @db.Uuid
+  created_at DateTime? @default(now()) @db.Timestamp(6)
+  posts      posts     @relation(fields: [post_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, post_id])
+  @@index([post_id], name: "idx_post_views_post_id")
 }
 
 model comments {
@@ -325,13 +345,14 @@ model event_responses {
 // ═══════════════════════════════════════════════════════════════
 
 model conversations {
-  id           String                      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  is_group     Boolean?                    @default(false)
-  title        String?                     @db.VarChar(255)
-  created_at   DateTime?                   @default(now()) @db.Timestamp(6)
-  updated_at   DateTime?                   @default(now()) @db.Timestamp(6)
-  messages     messages[]
-  participants conversation_participants[]
+  id                         String                      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  is_group                   Boolean?                    @default(false)
+  title                      String?                     @db.VarChar(255)
+  disappearing_after_seconds Int?
+  created_at                 DateTime?                   @default(now()) @db.Timestamp(6)
+  updated_at                 DateTime?                   @default(now()) @db.Timestamp(6)
+  messages                   messages[]
+  participants               conversation_participants[]
 }
 
 model conversation_participants {
@@ -352,11 +373,13 @@ model messages {
   sender_id       String?        @db.Uuid
   content         String
   status          String?        @default("sent") @db.VarChar(50)
+  expires_at      DateTime?      @db.Timestamp(6)
   created_at      DateTime?      @default(now()) @db.Timestamp(6)
   conversations   conversations? @relation(fields: [conversation_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users           users?         @relation(fields: [sender_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([conversation_id, created_at(sort: Desc)], name: "idx_messages_conversation")
+  @@index([expires_at], name: "idx_messages_expires_at")
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -389,6 +412,19 @@ model notification_preferences {
   users          users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
+model push_subscriptions {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id    String    @db.Uuid
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  user_agent String?   @db.VarChar(255)
+  created_at DateTime? @default(now()) @db.Timestamp(6)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id], name: "idx_push_subscriptions_user")
+}
+
 // ═══════════════════════════════════════════════════════════════
 // 🛡️ Moderation
 // ═══════════════════════════════════════════════════════════════
@@ -418,4 +454,22 @@ model activities {
   metadata   Json?
   created_at DateTime? @default(now()) @db.Timestamp(6)
   users      users?    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 🔐 End-to-End Encryption Keys (Zero-Knowledge)
+// ═══════════════════════════════════════════════════════════════
+
+model user_encryption_keys {
+  user_id               String    @id @db.Uuid
+  public_key_jwk        String
+  key_fingerprint       String    @db.VarChar(64)
+  encrypted_private_key String?
+  backup_salt           String?   @db.VarChar(64)
+  backup_iv             String?   @db.VarChar(64)
+  backup_iterations     Int?
+  backup_updated_at     DateTime? @db.Timestamp(6)
+  updated_at            DateTime? @default(now()) @db.Timestamp(6)
+  created_at            DateTime? @default(now()) @db.Timestamp(6)
+  users                 users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
