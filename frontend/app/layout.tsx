@@ -14,6 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'),
   title: 'Sayplaza — The Open Public Square',
   description: 'Share ideas, join communities, and chat in real time on Sayplaza.',
   manifest: '/manifest.json',

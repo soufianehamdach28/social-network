@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+.git
+.env
+.env.*
+.vapid-keys.json
+*.log
+npm-debug.log*

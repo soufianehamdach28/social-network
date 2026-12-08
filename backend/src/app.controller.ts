@@ -9,4 +9,12 @@ export class AppController {
   getHello(): string {
     return 'Backend is running';
   }
+
+  @Get('health')
+  getHealth() {
+    return {
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+    };
+  }
 }

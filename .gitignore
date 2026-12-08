@@ -1,0 +1,16 @@
+# Environment & secrets
+.env
+.env.prod
+.env.prod.example
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Private server & deployment configs
+deploy/
+docker-compose.prod.yml
+
+# OS & editor junk
+.DS_Store
+Thumbs.db

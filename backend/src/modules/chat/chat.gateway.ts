@@ -13,12 +13,13 @@ import { JwtService } from '@nestjs/jwt';
 import { ChatService } from './chat.service';
 import { PrismaService } from '../../prisma.service';
 import { PushService } from '../notifications/push.service';
+import { getCorsOrigins } from '../../common/utils/cors.util';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @WebSocketGateway({
   cors: {
-    origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+    origin: getCorsOrigins(),
     credentials: true,
   },
   namespace: '/chat',
